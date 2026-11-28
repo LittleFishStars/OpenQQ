@@ -34,3 +34,7 @@ Thumbs.db
 desktop.ini
 
 native/bin/
+
+# 本机部署覆盖（含 OneBot 令牌）与运行时数据
+compose.override.yaml
+docker-data/

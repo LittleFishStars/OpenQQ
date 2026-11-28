@@ -3,6 +3,12 @@
 FROM node:22-bookworm-slim AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
+# 本地改动：换国内 Debian 镜像源（构建速度）
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i "s|deb.debian.org|mirrors.ustc.edu.cn|g" /etc/apt/sources.list.d/debian.sources; \
+    else \
+      sed -i "s|deb.debian.org|mirrors.ustc.edu.cn|g" /etc/apt/sources.list; \
+    fi
 RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake \
     g++ \
@@ -13,7 +19,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+# 本地改动：使用 npmmirror 加速依赖安装
+RUN npm config set registry https://registry.npmmirror.com && npm ci
 
 COPY native/ native/
 COPY scripts/ scripts/
@@ -31,6 +38,12 @@ ARG INSTALL_QQ=1
 ARG QQ_DEB_URL=""
 
 ENV DEBIAN_FRONTEND=noninteractive
+# 本地改动：换国内 Debian 镜像源（构建速度）
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i "s|deb.debian.org|mirrors.ustc.edu.cn|g" /etc/apt/sources.list.d/debian.sources; \
+    else \
+      sed -i "s|deb.debian.org|mirrors.ustc.edu.cn|g" /etc/apt/sources.list; \
+    fi
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
