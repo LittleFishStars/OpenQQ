@@ -9,7 +9,7 @@ parser grammar OQLExprParser;
 //   dataAtom     数据与调用：标识符、调用、结构体字面量、import/@导出、各字面量、容器、块、括号
 // 所有原子都有值，所以运算符两侧、条件、return……一律写 expr 即可。
 expr
-	: expr '.' IDENTIFIER callArgs?       # Invoke
+	: expr '.' ( IDENTIFIER | MAGIC_NAME ) callArgs?   # Invoke
 	| expr '[' ( expr | slice ) ']'       # Select
 	// 运算
 	| ( OP_BIT_NEG | OP_LOG_NOT ) expr                                  # PrefixOperation
@@ -65,7 +65,7 @@ controlAtom
 	;
 
 dataAtom
-	: IDENTIFIER                									# IdentifierExpr
+	: ( IDENTIFIER | MAGIC_NAME )								# IdentifierExpr
 	| callExpression            									# CallExpr
 	| structInit                									# StructInitExpr
 	| importExpression          									# ImportExpr

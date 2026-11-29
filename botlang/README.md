@@ -34,7 +34,9 @@
 17. 调用支持**命名实参**（位置实参只能写在命名实参之前）；形参支持两种不定长：
    `*rest`（收多余位置实参）与 `**named`（收多余命名实参）；
 18. 解构：`let a, b = $[1, 2];` 按位置把列表/元组展开到多个名字；
-19. 触发器：`when @名字(形参) { ... }`，外部触发时执行该 block。
+19. 触发器：`when @名字(形参) { ... }`，外部触发时执行该 block；
+20. **魔法名** `:add:`（类似 Python 的 `__add__`）：可在类体里绑定运算符/协议方法，
+   语法层只认形状（`MAGIC_NAME : ':' 名字 ':'`），名字白名单由实现层定。
 15. `expr` 只保留**运算与赋值**，其余原子表达式拆到 `atomExpr`（再分 `declAtom` / `controlAtom` / `dataAtom`）；
    所有原子都有值、都能参与运算。另有**形状分类**规则 `literal` / `typeRef` / `lvalue`，用于枚举值、类型位置、赋值左侧。
 
@@ -55,7 +57,7 @@
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减、赋值与复合赋值 |
 | `OQLCommentLexer.g4` | 三种注释 + 文档注释的 `DOC_MODE` 与全部 `DOC_*` token（lexical mode 只能在 lexer grammar 里，所以整组放在这里） |
 | `OQLLiteralLexer.g4` | 字面量：数字（二/八/十六进制、小数、科学计数）、字符串（三种引号 + `r`/`f`/`rf`/`fr` 前缀 + 未闭合兜底）、`BOOLEAN`、`NULL` |
-| `OQLKeywordLexer.g4` | 关键字（22 个）+ `IDENTIFIER` + `WS`；标识符放在关键字之后，保证关键字优先 |
+| `OQLKeywordLexer.g4` | 关键字 + `MAGIC_NAME`（`:add:` 形式）+ `IDENTIFIER` + `WS`；标识符放在关键字之后，保证关键字优先 |
 | `OQLHeader.g4` | **头文件是另一门独立的小语言**：combined grammar，自带词法与 parser，入口 `header()`；注释是 `//` `/* */` `''' '''`，`#` 只用于命名空间；与主语言零 import，只有主语言的 `include` 语句指向它 |
 
 `.antlr/` 是 IDE 的 ANTLR 插件在 `.g4` 内容变化时自动重建的产物目录（实验确认：改内容必重建，仅 `touch` 不会），
@@ -207,6 +209,39 @@ f(1, b: 5, extra: 1);     # 多出来的命名实参进 named
 - `*rest` 与 `**named` 各自最多一个，且 `*` 必须在 `**` 之前
 - 绑定的容器类型（列表/元组、字典）由实现层决定
 - `*` / `**` 复用乘号与幂号 token——形参位置没有左操作数，不会歧义
+
+## 魔法名与运算符重载
+
+`:名字:` 这种两侧带冒号的形式是**魔法名**，用来绑定运算符和内建协议，相当于 Python 的 `__add__` / `__str__`：
+
+```
+let Vec = class (A) {
+    let :add:  = fun (o) { Vec(x + o); };     # a + b
+    let :sub:  = fun (o) { Vec(x - o); };     # a - b
+    let :eq:   = fun (o) { x == o.x; };       # a == b
+    let :str:  = fun () { "Vec(" + x + ")"; }; # 转字符串
+    let :len:  = fun () { 1; };               # 长度
+};
+
+let v = Vec(1);
+let w = v + Vec(2);        # 调用 v.:add:(Vec(2))
+let s = str(w);            # 调用 w.:str:()
+```
+
+- 词法：`MAGIC_NAME : ':' 名字 ':'`，**冒号必须紧贴名字**，`: add:`、`:add` 都不是魔法名
+- 能出现的位置：变量/形参声明、表达式（当作普通名字用）、成员调用 `v.:add:(2)`、赋值目标
+- 语法层**不做白名单**：`:whatever:` 也能写，能不能被解释器认作协议由实现层决定（建议固定一张表，见下）
+- 建议的协议名（实现层按这张表解释，其余名字当作普通成员）：
+
+| 名字 | 触发时机 | 名字 | 触发时机 |
+| --- | --- | --- | --- |
+| `:add:` `:sub:` `:mul:` `:div:` `:mod:` `:pow:` | 二元算术 | `:eq:` `:ne:` `:lt:` `:le:` `:gt:` `:ge:` | 比较 |
+| `:neg:` `:not:` | 一元运算 | `:len:` | `len(x)` |
+| `:getitem:` `:setitem:` | `x[k]` 读/写 | `:contains:` | `k in x` |
+| `:call:` | `x(...)` | `:str:` `:bool:` `:hash:` | 转换 |
+| `:iter:` `:next:` | `foreach` 迭代 | `:init:` | 构造 |
+
+- **已知冲突**：三段切片 `a[x:y:z]` 里的 `:y:` 会被词法当成魔法名，写成 `a[x : y : z]`（加空格）即可
 
 ## 触发器 `when`
 
@@ -461,6 +496,7 @@ let a2, b2 = $[1, 2];
 let adder = fun (x: int, y: int = 0, *rest, **named) { x + y; };
 let s0 = adder(1, y: 2);
 when @message(from, text) { @reply(text); };
+let Vec = class (A) { let :add: = fun (o) { 1; }; let :str: = fun () { 'v'; }; };
 let Color = enum { Red, Green = 3 };
 let Point = struct { x: int; y: int; };
 let pt = Point[ x -> 1, y -> 2 ];

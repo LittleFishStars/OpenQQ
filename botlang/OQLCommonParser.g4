@@ -2,7 +2,7 @@ parser grammar OQLCommonParser;
 
 // 通用小规则：变量、层标签、类型名、字面量、可写目标、键值对、切片
 
-var : IDENTIFIER ( ':' typeRef )? ;	// 变量声明：名字: 类型
+var : ( IDENTIFIER | MAGIC_NAME ) ( ':' typeRef )? ;	// 变量声明：名字: 类型
 
 varList : var (',' var)* ;
 
@@ -19,4 +19,4 @@ literal     : ( '+' | '-' )? NUMBER | STRING | RAW_STRING | FORMAT_STRING | RAW_
 
 typeRef     : IDENTIFIER ( '.' IDENTIFIER )* ;
 
-lvalue      : IDENTIFIER ( '.' IDENTIFIER | '[' expr ']' )* ;
+lvalue      : ( IDENTIFIER | MAGIC_NAME ) ( '.' ( IDENTIFIER | MAGIC_NAME ) | '[' expr ']' )* ;
