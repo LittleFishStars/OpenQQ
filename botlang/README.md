@@ -28,8 +28,10 @@
    （`return` 不参与，仍只返回值）；
 13. 字符串前缀：`r`（原始）、`f`（插值）、`rf` / `fr`（兼任），词法层是四个独立 token；
 14. 枚举与结构体都是**匿名值**，用 `let` 绑定：`let Color = enum { Red, Green = 3 };`、
-   `let Point = struct { x: int; y: int; };`，字面量 `Point { x: 1, y: 2 }`；
-   `var` 规则支持 `名字: 类型`，所以 `let a: int = 1;` 也成立。
+   `let Point = struct { x: int; y: int; };`，字面量 `Point[ x = 1, y = 2 ]`；
+   `var` 规则支持 `名字: 类型`，所以 `let a: int = 1;` 也成立；
+15. 语法上只有一层 `expr`（所有语句形状都有值、都能参与运算）；另有**形状分类**规则
+   `literal` / `typeRef` / `lvalue` / `declExpr` / `controlExpr`，用于枚举值、类型位置、赋值左侧等受限处。
 
 其余语言设计尚未改动。
 
@@ -37,7 +39,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / expr / exportExpression / enum / struct 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
+| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / 表达式分类（literal / typeRef / lvalue / primaryExpr / valueExpr / declExpr / controlExpr）/ 各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
 | `OQLLexer.g4` | 主语言的**组合 lexer**：只负责装配，全部规则都在下面 5 个分片里（import 顺序即优先级） |
 | `OQLPunctLexer.g4` | 标点：`() [] {} ; , : $ ? @ .` |
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减、赋值与复合赋值 |
@@ -102,7 +104,7 @@ let ed = ${};
 let t = $(a, b, c);                   # 元组（2 元及以上）
 let one = $(a);                       # 一元组
 let none = $();
-let p = $(k: 1);                      # 键值对类型
+let p = (k: 1);                       # 键值对类型
 ```
 
 `$(` 后面出现 **冒号** 就是键值对，出现 **逗号或右括号** 就是元组，二者不歧义：
@@ -111,12 +113,36 @@ let p = $(k: 1);                      # 键值对类型
 | --- | --- | --- |
 | `$[a, b]` | `list` | 列表，可空 |
 | `${k: v, ...}` | `dict` | 字典，每项是 `dictEntry`（`键: 值`），可空 |
-| `$(a)` / `$(a, b, c)` / `$()` | `tuple` | 元组，**含一元组** |
-| `$(k: v)` | `pair` | 键值对类型 |
+| `$(a)` / `$(a, b, c)` / `$()` | `tuple` | 元组，**含一元组与空元组** |
+| `(k: v)` | `pair` | 键值对类型（不带 `$`） |
 | `(x)` | `paren` | 括号分组 |
 | `f(a, b)` / `fun (x, y)` / `class (A)` | `argList` | 实参/形参/父类，0..n |
 
 `a[0]`、`a[1:2]` 仍是下标与切片（没有 `$`）。
+
+## 表达式与形状分类
+
+**语法上只有一层 `expr`**：所有"语句形状"的东西（`if` / `while` / `for` / `try` / `switch` / `let` …）都是表达式的候选，
+都有值，所以都能参与运算：
+
+```
+let v = 1 + if a { 2; } else { 3; };      # 控制流的返回值参与加法
+x = if a { 1; } else { 2; };             # 赋值右侧
+while try { 1; } catch { 0; } { break; }; # 条件里放 try
+if let x = 1 { 1; };                     # 条件里放声明（语法合法，语义由实现层定）
+```
+
+只有少数位置对**形状**有要求，用这些分类规则表达：
+
+| 规则 | 允许的内容 | 用在哪 |
+| --- | --- | --- |
+| `literal` | 标量字面量（数字/字符串/布尔/null，可带正负号） | 枚举值 |
+| `typeRef` | 类型名，可点分（`int`、`qq.Message`） | `let a: int`、`fun (x): int`、类继承 |
+| `lvalue` | 可写目标：标识符 + 成员/下标链（`a`、`a.b`、`a[0].c`） | 赋值左侧 |
+| `declExpr` | `let` / `const` / `fun` / `class` / `enum` / `struct` | 文档与工具识别（语法上都在 `expr` 里） |
+| `controlExpr` | `if` / `while` / `do-while` / `for` / `foreach` / `switch` / `try` / `return` / `break` / `continue` | 同上 |
+
+所以唯一的硬限制是：**赋值左边必须是 `lvalue`**（`1 = 2` 报错），以及枚举值只收字面量。
 
 ## 枚举与结构体
 
@@ -128,15 +154,15 @@ let Status = enum { Ok = 0, Failed = 1 };
 let c = Color.Red;                       # 成员照常走 expr.name
 
 let Point = struct { x: int; y: int; };  # 字段：名字: 类型;（类型可省）
-let p = Point { x: 1, y: 2 };
+let p = Point[ x = 1, y = 2 ];           # 字面量：方括号、字段用 =
 let x0 = p.x;
 ```
 
 - `enum` / `struct` 后面**不跟名字**，名字由外层的 `let` 给它；所以它们也能直接当别的表达式的值
 - 枚举项之间用逗号，可显式 `= 值`（不给就按 0 起递增）；空枚举合法
-- 结构体字段之间用 `;`；字面量写成 `Point { 字段: 值, ... }`，**至少要有一个字段**——
-  正是这条限制让 `while x { }` / `if a { }` 不会被误判成字面量
-- 空字面量 `Point { }` 目前不支持（会报语法错）
+- 结构体字段之间用 `;`；字面量写成 `Point[ 字段 = 值, ... ]`（空 `Point[ ]` 也合法）
+- **单字段字面量有歧义**：`P[ x = 1 ]` 会被解析成「下标里的赋值」而不是结构体字面量，
+  两个以上字段（`P[ x = 1, y = 2 ]`）才稳定走字面量；要根治得给字面量换个记号（`{}` 会和块撞车）
 - 字段缺失、多余字段、类型不匹配、枚举值冲突，都是实现层的语义检查
 
 ## 字符串与前缀
@@ -347,7 +373,7 @@ foreach x in $[1, 2] { total += x; };
 let d = ${a: 1, b: 2};
 let Color = enum { Red, Green = 3 };
 let Point = struct { x: int; y: int; };
-let pt = Point { x: 1, y: 2 };
+let pt = Point[ x = 1, y = 2 ];
 let c0 = Color.Red;
 let raw = r"C:\tmp\new";
 let greet = f"hi ${name}";
