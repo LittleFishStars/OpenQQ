@@ -7,10 +7,8 @@ includeStatement : KEY_INCLUDE STRING endStatement ;	// 引入头文件（头文
 statement : expr endStatement ;							// 文档注释在隐藏通道，不参与语法；归属由 AST 构建器决定
 varList : IDENTIFIER (',' IDENTIFIER)* ;
 
-// 层标签：<名字> 贴在函数/循环前面，给这一层起名（return 不参与跳转，仍只返回值）
-labelPrefix : '<' IDENTIFIER '>' ;
-// 跳转目标：<名字> 或 <数字>（数字从 1 起，1 = 最内层）
-jumpLabel : '<' ( IDENTIFIER | NUMBER ) '>' ;
+labelPrefix : '<' IDENTIFIER '>' ;				// 层标签：<名字> 贴在循环前面，给这一层起名
+jumpLabel : '<' ( IDENTIFIER | NUMBER ) '>' ;	// 跳转目标：<名字> 或 <数字>（数字从 0 起，0 = 最内层）
 
 block : BRACE_LL statement* expr? BRACE_LR ;					// 程序段：自带作用域，末尾裸表达式是它的值
 list : '$' BRACE_ML ( expr (',' expr)* )? BRACE_MR ;			// 列表 $[a, b, c]
