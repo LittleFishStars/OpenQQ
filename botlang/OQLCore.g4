@@ -1,33 +1,38 @@
 parser grammar OQLCore;
 options { language = TypeScript; tokenVocab = OQLLexer; }
 
-program : includeStatement* statement* expr? EOF ;	// include 必须在最前面；末尾裸表达式是本程序的值
-includeStatement : KEY_INCLUDE STRING endStatement ;	// 引入头文件（头文件由另一门语言解析）
+program : includeStatement* statement* expr? EOF ;		// include 必须在最前面；末尾裸表达式是本程序的值
 endStatement : ';' ;
-statement : expr endStatement ;	// 文档注释在隐藏通道，不参与语法；归属由 AST 构建器决定
+includeStatement : KEY_INCLUDE STRING endStatement ;	// 引入头文件（头文件由另一门语言解析）
+statement : expr endStatement ;							// 文档注释在隐藏通道，不参与语法；归属由 AST 构建器决定
 varList : IDENTIFIER (',' IDENTIFIER)* ;
 
-block : BRACE_LL statement* expr? BRACE_LR ;	// 程序段：自带作用域，末尾裸表达式是它的值
+// 层标签：<名字> 贴在函数/循环前面，给这一层起名（return 不参与跳转，仍只返回值）
+labelPrefix : '<' IDENTIFIER '>' ;
+// 跳转目标：<名字> 或 <数字>（数字从 1 起，1 = 最内层）
+jumpLabel : '<' ( IDENTIFIER | NUMBER ) '>' ;
+
+block : BRACE_LL statement* expr? BRACE_LR ;					// 程序段：自带作用域，末尾裸表达式是它的值
 list : '$' BRACE_ML ( expr (',' expr)* )? BRACE_MR ;			// 列表 $[a, b, c]
-dict : '$' BRACE_LL ( dictEntry (',' dictEntry)* )? BRACE_LR ;	// 字典 ${k: v, ...}
 dictEntry : expr ':' expr ;										// 字典里的一项（键: 值）
-argList : BRACE_SL ( expr (',' expr)* )? BRACE_SR ;				// 实参列表（0..n），调用/函数/类共用
-paren : BRACE_SL expr BRACE_SR ;								// 括号分组 (x)
+dict : '$' BRACE_LL ( dictEntry (',' dictEntry)* )? BRACE_LR ;	// 字典 ${k: v, ...}
 pair : '$' BRACE_SL expr ':' expr BRACE_SR ;					// 键值对类型 $(键: 值)
 tuple : '$' BRACE_SL ( expr (',' expr)* )? BRACE_SR ;			// 元组 $(a)、$(a, b, c)，含一元组
+argList : BRACE_SL ( expr (',' expr)* )? BRACE_SR ;				// 实参列表（0..n），调用/函数/类共用
+paren : BRACE_SL expr BRACE_SR ;								// 括号分组 (x)
 slice : expr (':' expr)? (':' expr)? ;
 
 letExpression : KEY_LET varList ( '=' expr (',' expr)* )? ;			// 变量声明，可只声明不赋值
 constExpression : KEY_CONST varList '=' expr (',' expr)* ;			// 常量声明，必须初始化
 funcExpression : KEY_FUN argList block ;							// 函数表达式
 classExpression : KEY_CLASS argList (':' expr (',' expr)*)? block ;	// 类表达式
-returnExpression : KEY_RETURN expr ;								// 返回表达式		
-whileExpression : KEY_WHILE expr block ( KEY_ELSE block )? ;							// while 表达式
-dowhileExpression : KEY_DO block KEY_WHILE expr ( KEY_ELSE block )? ;					// do-while 表达式
-forExpression : KEY_FOR expr? ';' expr? ';' expr? block ( KEY_ELSE block )? ;			// for 表达式
-foreachExpression : KEY_FOREACH varList KEY_IN expr block ( KEY_ELSE block )? ;			// foreach 表达式
-breakExpression : KEY_BREAK ;			// break 表达式
-continueExpression : KEY_CONTINUE ;			// continue 表达式
+whileExpression : labelPrefix? KEY_WHILE expr block ( KEY_ELSE block )? ;							// while 表达式
+dowhileExpression : labelPrefix? KEY_DO block KEY_WHILE expr ( KEY_ELSE block )? ;					// do-while 表达式
+forExpression : labelPrefix? KEY_FOR expr? ';' expr? ';' expr? block ( KEY_ELSE block )? ;			// for 表达式
+foreachExpression : labelPrefix? KEY_FOREACH varList KEY_IN expr block ( KEY_ELSE block )? ;			// foreach 表达式
+returnExpression : KEY_RETURN expr ;	// 返回表达式
+breakExpression : KEY_BREAK jumpLabel? ;			// break 表达式
+continueExpression : KEY_CONTINUE jumpLabel? ;		// continue 表达式
 ifelseExpression
 	: KEY_IF expr block
 	( KEY_ELSE KEY_IF expr block )*
@@ -45,18 +50,14 @@ callExpression : IDENTIFIER argList ;
 
 importExpression : KEY_IMPORT STRING ;	// 导入并返回被导入程序末尾表达式的值
 
-// —— 对外接口（原 OQLExport.g4，已并入本文件）——
-// 导出表达式是与「外部」通信的唯一语法入口：名字由外部程序运行时注册，语法层只认形状不认名字。
+// 对外接口
 exportExpression
 	: '@' exportName ( '(' ( expr ( ',' expr )* )? ')' )?		// @名字 或 @名字(参数...)
 	;
-
-exportName
-	: IDENTIFIER ( '.' IDENTIFIER )*								// 允许点分：@模块.名字
-	;
+exportName : IDENTIFIER ( '.' IDENTIFIER )*	;
 
 expr
-	: expr '.' IDENTIFIER argList?                   # Invoke
+	: expr '.' IDENTIFIER argList?                  # Invoke
 	| expr BRACE_ML ( expr | slice ) BRACE_MR       # Select
 	// 运算
     | ( OP_BIT_NEG | OP_LOG_NOT ) expr                                  # PrefixOperation

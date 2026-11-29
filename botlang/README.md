@@ -23,7 +23,9 @@
    `import` 变成表达式以接收被导入程序的值；
 11. 头文件是**独立语言**（`OQLHeader.g4` 为 combined grammar，自带词法与 parser）：第一行 `#命名空间`，随后
    `@名字(参数: 类型) -> 类型;` 声明外部内容；主语言只用 `include 'x.ohd';` 指向它（只允许在文件最前，可多条）。
-   两边零 import，主语言词法里不再有 `NS_DECL` / `ARROW`。
+   两边零 import，主语言词法里不再有 `NS_DECL` / `ARROW`；
+12. 层标签：`<名字>` 贴在函数与四种循环前，`break` / `continue` 可用 `<名字>` 或 `<数字>` 跳到指定层
+   （`return` 不参与，仍只返回值）。
 
 其余语言设计尚未改动。
 
@@ -156,6 +158,40 @@ base + 2          # ← 程序的值 = 42
 「有独立作用域」「`const` 不可再赋值」「尾表达式的值如何传」这些是语义，语法层只保证形状；
 块作为语句时仍需 `;`（它是表达式语句），作为程序末尾的裸表达式时不用。
 
+## 层标签与跨层跳转
+
+`<名字>` 贴在**函数**或**循环**前面，给这一层起个名：
+
+```
+<outer> for let i = 0; i < 3; i++ {
+    for let j = 0; j < 3; j++ {
+        break <outer>;          # 直接跳出外层 for
+    };
+};
+
+<read> while x < 10 { x++; };
+<poll> do { x--; } while x > 0;
+<each> foreach v in $[1, 2] { continue <each>; };
+<f> fun (x) { break <f>; };     # 标签也能贴在函数上：提前结束该函数
+```
+
+跳转目标两种写法：
+
+| 写法 | 含义 |
+| --- | --- |
+| `break <名字>` / `continue <名字>` | 作用到该名字标记的那一层 |
+| `break <数字>` / `continue <数字>` | 按层数跳，**1 = 最内层**，2 = 外一层，依此类推 |
+
+约束与细节：
+
+- `return` **不参与**跨层跳转，仍然只返回值：`return x + 1;`（`return <1>` 会报错）
+- 不带尖括号时语义不变：`break;` / `continue;` 作用在最内层
+- 标签只能写在函数与四种循环（`while` / `do-while` / `for` / `foreach`）前面：`while <o> x { }` 是错的
+- 尖括号里只接受**名字或数字**：`break <a + b>` 报错
+- 小坑：`break <o;`（漏了 `>`）不会报语法错——`break` 本身是表达式，`<` 会被解析成比较运算符；
+  怎么判是运行期的事，写的时候留意
+- 语义由实现层负责：标签重名、目标层不存在、数字超出层数，都是运行期错误
+
 ## 注释
 
 | 写法 | 类型 | 说明 |
@@ -241,8 +277,7 @@ include 'ai.ohd';
 :note 覆盖循环、循环 else、break/continue、导出调用与三种注释
 ###
 let a = 1;            # 行注释
-## 块注释也可以
-   跨行写 ##
+## 块注释也可以跨行写 ##
 let f = fun (x) { return x + 1; };
 for let i = 0; i < 3; i++ { i; };
 for ; i < 3; { i; };
@@ -256,6 +291,8 @@ for let i = 0; i < 3; i++ { i; } else { 0; };
 foreach x in $[1, 2] { x; } else { 0; };
 foreach x in $[1, 2] { if x > 1 { break; }; } else { 0; };
 foreach x in $[1, 2] { if x < 2 { continue; }; };
+<outer> for let i = 0; i < 3; i++ { break <outer>; };
+<label> foreach v in $[1, 2] { continue <label>; };
 let total = 0;
 foreach x in $[1, 2] { total += x; };
 let d = ${a: 1, b: 2};
