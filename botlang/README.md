@@ -14,7 +14,7 @@
 5. 四种循环（`while` / `do-while` / `for` / `foreach`）都支持 Python 风格的 `else` 分支；
 6. 新增 `break` / `continue`，循环 `else` 的「被 break 跳过」语义至此才成立；
 7. 对外接口：`@名字(参数...)` 导出表达式，主体/外部两层设计，名字由外部程序在运行时注册
-   （原先写死的 21 个导出名 token 已删除，规则现并入 `OQLCore.g4`）；
+   （原先写死的 21 个导出名 token 已删除，规则并入 parser 分片的 `OQLDataParser.g4`）；
 8. 新增三种注释（`#` 行注释 / `## ##` 块注释 / `### ###` 文档注释，文档注释内 `:tag` 是独立 token）。
    为此把 `OQLCore` 从 combined grammar 改成 parser grammar + `tokenVocab`（原因见「语法特征」）；
 9. 阶段一语言构造：赋值与复合赋值、`null`、`const`、可省初始化的 `let`、键值对 `$(k: v)`、列表 `$[...]`、字典 `${k: v, ...}`、元组 `$(...)`、
@@ -44,7 +44,12 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / 表达式分类（literal / typeRef / lvalue / primaryExpr / valueExpr / declExpr / controlExpr）/ 各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
+| `OQLCore.g4` | **组合 parser**（`tokenVocab = OQLLexer`）：只放入口 `program` / `endStatement` / `includeStatement` / `statement`，其余规则在下面 5 个分片里 |
+| `OQLCommonParser.g4` | 通用小规则：`var` / `varList` / `labelPrefix` / `jumpLabel` / `pair` / `slice` / 形状分类 `literal` `typeRef` `lvalue` |
+| `OQLDataParser.g4` | 数据与调用：`block` / `list` / `dict` / `tuple` / `paren` / 实参（`callArgs` `posArgs` `namedArgs` `namedArg`）/ `callExpression` / `exportExpression` / `importExpression` / `structInit` |
+| `OQLDeclParser.g4` | 声明：形参四段（`argList` `argReqs` `argOpts` `argRest` `starParam` `namedRestParam` …）/ `enumExpression` / `structExpression` / `let` / `const` / `fun` / `class` |
+| `OQLControlParser.g4` | 控制流与触发器：`if` / `try` / `switch` / 四种循环 / `return` / `break` / `continue` / `throw` / `when` |
+| `OQLExprParser.g4` | 表达式本体：`expr`（运算符 + 赋值）与 `atomExpr` / `declAtom` / `controlAtom` / `dataAtom` |
 | `OQLLexer.g4` | 主语言的**组合 lexer**：只负责装配，全部规则都在下面 5 个分片里（import 顺序即优先级） |
 | `OQLPunctLexer.g4` | 标点：`() [] {} ; , : $ ? @ .` |
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减、赋值与复合赋值 |
@@ -545,7 +550,8 @@ lexer 规则按定义顺序匹配，`true` 永远先被 `TRUE` 吃掉，`BOOLEAN
   2. `OQLCore.g4` / `OQLHeader.g4` 里写着 `language = TypeScript`，要跑 Java 测试就先复制一份改成 `Java`；
      `OQLLexer.g4` 目前**没有** language 选项（用默认 target），要生成 TypeScript 词法就加 `-Dlanguage=TypeScript`
   3. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLLexer.g4`（产出 `OQLLexer.java` 与 `OQLLexer.tokens`）
-  4. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLCore.g4`（靠上一步的 `.tokens` 解析 tokenVocab）
+  4. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLCore.g4`（靠上一步的 `.tokens` 解析 tokenVocab；
+     `import` 的 5 个 parser 分片会自动从 `-lib` 目录读，所以 `.g4` 要都放在同一目录）
   5. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLHeader.g4`（独立语言，自己生成 `OQLHeader(Lexer|Parser).java`）
   6. `javac -cp antlr4-4.13.2-complete.jar -d gen gen/*.java`
   7. 自定义驱动（`TestRig` 不适用：主语言的词法类叫 `OQLLexer` 而不是 `OQLCoreLexer`）。两套 parser 分开用：
