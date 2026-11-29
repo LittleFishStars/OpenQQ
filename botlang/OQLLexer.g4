@@ -1,5 +1,5 @@
 lexer grammar OQLLexer;
-import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer;
+import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLIdentifierLexer;
 
 BRACE_SL  : '(' ;
 BRACE_SR  : ')' ;
@@ -19,5 +19,4 @@ TRUE    : 'true' ;
 FALSE   : 'false' ;
 BOOLEAN : TRUE | FALSE ;
 
-IDENTIFIER : [_\p{Letter}]+ [\p{Letter}_0-9]* ;
 WS : [ \t\r\n]+ -> channel(HIDDEN) ;

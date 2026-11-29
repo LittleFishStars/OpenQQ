@@ -8,5 +8,8 @@ KEY_IF      : 'if' ;
 KEY_ELSE    : 'else' ;
 KEY_DO      : 'do' ;
 KEY_WHILE   : 'while' ;
+KEY_FOR     : 'for' ;
+KEY_FOREACH : 'foreach' ;
+KEY_IN      : 'in' ;
 KEY_GOTO    : 'goto' ;
 

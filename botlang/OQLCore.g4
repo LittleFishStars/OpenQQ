@@ -19,6 +19,9 @@ classExpression : KEY_CLASS tuple (':' expr (',' expr)*)? block ;
 returnExpression : KEY_RETURN expr ;
 whileExpression : KEY_WHILE expr block ;
 dowhileExpression : KEY_DO block KEY_WHILE expr ;
+// for：三段式，任一段都可省略（C 风格）；init/update 也是表达式，所以可写 `let i = 0` 或 `i++`
+forExpression : KEY_FOR expr? ';' expr? ';' expr? block ;
+foreachExpression : KEY_FOREACH varList KEY_IN expr block ;
 ifelseExpression
 	: KEY_IF expr block
 	( KEY_ELSE KEY_IF expr block )*
@@ -48,6 +51,8 @@ expr
 	| returnExpression      # ReturnExpr
 	| whileExpression       # WhileExpr
 	| dowhileExpression     # DoWhileExpr
+	| forExpression         # ForExpr
+	| foreachExpression     # ForeachExpr
 	| ifelseExpression      # IfElseExpr
 	| callExpression        # CallExpr
 	// 字面量
