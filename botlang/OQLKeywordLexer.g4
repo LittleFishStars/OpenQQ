@@ -28,8 +28,5 @@ KEY_THROW   : 'throw' ;
 KEY_WHEN    : 'when' ;
 
 
-// 魔法名：:add: 这种形式，两侧冒号必须紧贴名字（用于运算符重载等内建协议）
-MAGIC_NAME : ':' [_\p{Letter}]+ [\p{Letter}_0-9]* ':' ;
-
 IDENTIFIER : [_\p{Letter}]+ [\p{Letter}_0-9]* ;
 WS : [ \t\r\n]+ -> channel(HIDDEN) ;
