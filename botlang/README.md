@@ -11,7 +11,8 @@
 2. 删除 `NEWLINE` token，**换行不再是语句分隔符**，语句只靠 `;` 分隔；
 3. 新增 `for`（三段式）与 `foreach`（`in` 迭代）两种循环；
 4. 修掉「关键字被 `IDENTIFIER` 吃掉」的既有缺陷（做法见下文「已修复的问题」）；
-5. 四种循环（`while` / `do-while` / `for` / `foreach`）都支持 Python 风格的 `else` 分支。
+5. 四种循环（`while` / `do-while` / `for` / `foreach`）都支持 Python 风格的 `else` 分支；
+6. 新增 `break` / `continue`，循环 `else` 的「被 break 跳过」语义至此才成立。
 
 其余语言设计尚未改动。
 
@@ -19,11 +20,11 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `OQLCore.g4` | 主语法（parser）：program / statement / expr 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `return` |
+| `OQLCore.g4` | 主语法（parser）：program / statement / expr 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
 | `OQLLexer.g4` | 组合 lexer：括号、字符串（含转义与反引号原文串）、布尔、空白；自身不定义关键字和标识符，全部靠 import 引入 |
 | `OQLNumberLexer.g4` | 数字：二/八/十六进制、小数、科学计数（`e` / `p` 指数） |
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减 |
-| `OQLKeywordLexer.g4` | 关键字：`let` `fun` `return` `class` `if` `else` `do` `while` `for` `foreach` `in` `goto` |
+| `OQLKeywordLexer.g4` | 关键字：`let` `fun` `return` `class` `if` `else` `do` `while` `for` `foreach` `in` `break` `continue` `goto` |
 | `OQLIdentifierLexer.g4` | `IDENTIFIER`，单独成文件只为排在关键字**之后**导入，保证关键字优先（原因见「已修复的问题」） |
 
 `.antlr/` 是 IDE 的 ANTLR 插件在 `.g4` 内容变化时自动重建的产物目录（实验确认：改内容必重建，仅 `touch` 不会），
@@ -32,28 +33,26 @@
 ## 循环语法（含 Python 风格 `else`）
 
 ```
-// for：三段式，init / cond / update 都是表达式，任一段都可省略（省略时只留两个分号）
 for let i = 0; i < 3; i++ { i; };
-for ; i < 3; { i; };              // 省掉 init 与 update
-for let i = 0; ; i++ { i; };      // 省掉条件 = 无条件（interpreter 侧要自己限步数）
-
-// foreach：变量（可多个，逗号分隔）in 可迭代值 block
+for ; i < 3; { i; };
+for let i = 0; ; i++ { i; };
 foreach x in [1, 2, 3] { x; };
 foreach k, v in m { k; };
 
-// 四种循环都能带 Python 风格的 else：循环正常跑完（没被 break 打断）时执行
 while a < 3 { a++; } else { 0; };
 do { a++; } while a < 3 else { 0; };
 for let i = 0; i < 3; i++ { i; } else { 0; };
 foreach x in [1, 2, 3] { x; } else { 0; };
 ```
 
-- 初始化段用 `let i = 0` 而不是 `i = 0`——**这门语言目前没有赋值运算符**（`OQLOperatorLexer.g4` 里只有
+- `for` 是三段式，三段都是表达式，任一段可省（省掉就只留分号）：`for ; i < 3; { i; };` 省 init 与 update，
+  `for let i = 0; ; i++ { i; };` 省条件（= 无条件，interpreter 侧要自己限步数）。
+- 初始化段写 `let i = 0` 而不是 `i = 0`——**这门语言目前没有赋值运算符**（`OQLOperatorLexer.g4` 里只有
   `==` `!=` `++` `--`，没有裸 `=`），更新段靠 `i++` / `i--`。
+- `foreach` 的变量可多个：`foreach k, v in m { k; };`。
 - `for` / `foreach` / `while` / `do-while` 和 `if` 一样是**表达式**（可作值），当语句用时后面要补 `;`，
   因为换行不再是分隔符：`foreach m in [1, 2] { if m > 1 { m; }; };`
-- `else` 的语义与 Python 一致：**只有循环被 `break` 提前结束才跳过 `else`**。而本语言目前还没有 `break` / `continue`，
-  所以 `else` 现在等价于「循环跑完必执行一次」；要让它真正有意义，下一步需要加 `break`（`continue` 可选）。
+- `else` 的语义与 Python 一致：**循环被 `break` 提前结束就跳过 `else`**，正常跑完才执行 `else`；`continue` 不改变这一点。
 - `do-while` 的 `else` 写在 `while` 条件**之后**：`do { ... } while cond else { ... };`。
 
 ## 已实测通过的样例
@@ -73,6 +72,8 @@ while a < 3 { a++; } else { 0; };
 do { a++; } while a < 3 else { 0; };
 for let i = 0; i < 3; i++ { i; } else { 0; };
 foreach x in [1, 2] { x; } else { 0; };
+foreach x in [1, 2] { if x > 1 { break; }; } else { 0; };
+foreach x in [1, 2] { if x < 2 { continue; }; };
 ```
 
 反例（应当解析失败）：`1⏎2`（换行不再分隔语句）、`for i in x { }`（for 必须三段分号）、
@@ -99,9 +100,13 @@ foreach x in [1, 2] { x; } else { 0; };
 - `expr [ slice ]` 做下标与切片，`expr . name (args)` 做方法调用。
 - `fun` 是匿名函数：`let f = fun (x) { ... };`，没有 `fun 名字(...)` 的形式。
 - 四条循环规则都带 `( KEY_ELSE block )?`；`else` 只认紧随其后的一对 `{}`，不像 `if` 那样可以接 `else if`。
+- `break` / `continue` 也是**表达式**（`breakExpression` / `continueExpression`），所以既能写成语句 `break;`，
+  也能出现在任何表达式位置；它们作用于最内层循环，出现在循环之外是**语义错误**，语法层不拦（留给解释器检查）。
 - 花括号让 `else` 归属明确：`if a { while b { } else { }; } else { }` 里内层 `else` 属于 `while`、外层属于 `if`，
   ANTLR 生成时无歧义告警（已实测三种嵌套组合）。
 - 空值/类型系统/异常/Bot 宿主 API（收发消息、记忆、AI 调用）目前**都不存在**，这是 OQL 要补的部分。
+- **暂无注释语法**：`//` 已经是整除了（`OP_EDIV`），写 `// 注释` 只会被当成运算符 + 标识符而报错；`/* */` 也没有定义。
+  要支持注释得加 lexer 规则，且行注释不能用 `//`（例如 `#` 或 `--`），待定。
 - `OQLCore.g4` 的 target 现为 `options { language = TypeScript; }`（配合 OpenQQ 的 Node 运行时）；要生成别的目标
   就改这一行，命令行 `-Dlanguage=` 会被它覆盖。
 

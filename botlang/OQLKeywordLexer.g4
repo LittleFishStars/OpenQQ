@@ -11,5 +11,6 @@ KEY_WHILE   : 'while' ;
 KEY_FOR     : 'for' ;
 KEY_FOREACH : 'foreach' ;
 KEY_IN      : 'in' ;
+KEY_BREAK   : 'break' ;
+KEY_CONTINUE: 'continue' ;
 KEY_GOTO    : 'goto' ;
-

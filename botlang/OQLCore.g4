@@ -4,6 +4,7 @@ options { language = TypeScript; }
 
 program : statement* expr? EOF ;
 endStatement : ';' ;
+exportStatement : '@' EXPORT_KEY tuple endStatement ;
 statement : expr endStatement ;
 varList : IDENTIFIER (',' IDENTIFIER)* ;
 
@@ -21,6 +22,8 @@ whileExpression : KEY_WHILE expr block ( KEY_ELSE block )? ;							// while 表�
 dowhileExpression : KEY_DO block KEY_WHILE expr ( KEY_ELSE block )? ;					// do-while 表达式
 forExpression : KEY_FOR expr? ';' expr? ';' expr? block ( KEY_ELSE block )? ;			// for 表达式
 foreachExpression : KEY_FOREACH varList KEY_IN expr block ( KEY_ELSE block )? ;			// foreach 表达式
+breakExpression : KEY_BREAK ;			// break 表达式
+continueExpression : KEY_CONTINUE ;			// continue 表达式
 ifelseExpression
 	: KEY_IF expr block
 	( KEY_ELSE KEY_IF expr block )*
@@ -52,11 +55,13 @@ expr
 	| dowhileExpression     # DoWhileExpr
 	| forExpression         # ForExpr
 	| foreachExpression     # ForeachExpr
+	| breakExpression       # BreakExpr
+	| continueExpression    # ContinueExpr
 	| ifelseExpression      # IfElseExpr
 	| callExpression        # CallExpr
 	// 字面量
 	| IDENTIFIER                # IdentifierExpr
-	| ( TRUE | FALSE )          # BoolExpr
+	| BOOLEAN          			# BoolExpr
 	| ( '+' | '-' )? NUMBER     # NumberExpr
 	| STRING                    # StringExpr
 	| tuple                     # TupleExpr
