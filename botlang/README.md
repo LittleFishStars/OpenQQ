@@ -18,7 +18,7 @@
 8. 新增三种注释（`#` 行注释 / `## ##` 块注释 / `### ###` 文档注释，文档注释内 `:tag` 是独立 token）。
    为此把 `OQLCore` 从 combined grammar 改成 parser grammar + `tokenVocab`（原因见「语法特征」）；
 9. 阶段一语言构造：赋值与复合赋值、`null`、`const`、可省初始化的 `let`、键值对 `$(k: v)`、列表 `$[...]`、字典 `${k: v, ...}`、元组 `$(...)`、
-   `in` 运算符、三元 `? :`、`try/catch/finally`、`switch/case/default`、`import`；同时删掉了悬空的 `goto`；
+   `in` 运算符、`try/catch/finally`、`switch/case/default`、`import`；同时删掉了悬空的 `goto`；
 10. 语义约定落地：文档注释只认「贴语句前」、成对未闭合的构造以 EOF 兜底、程序与程序段（块）都有值、
    `import` 变成表达式以接收被导入程序的值；
 11. 头文件是**独立语言**（`OQLHeader.g4` 为 combined grammar，自带词法与 parser）：第一行 `#命名空间`，随后
@@ -125,7 +125,7 @@ let p = (k: 1);                       # 键值对类型
 `expr` 里只放**运算与赋值**（约 17 条），其它原子表达式拆到下面三层；所有原子都有值，都能参与运算：
 
 ```antlr
-expr      : 成员/下标 · 一元 · 二元(算术/位/比较/逻辑/三元) · in · 赋值 · atomExpr ;
+expr      : 成员/下标 · 一元 · 二元(算术/位/比较/逻辑) · in · 赋值 · atomExpr ;
 atomExpr  : declAtom | controlAtom | dataAtom ;
 declAtom  : let / const / fun / class / enum / struct ;
 controlAtom : if / try / switch / while / do-while / for / foreach / return / break / continue ;
@@ -201,10 +201,12 @@ let d = rf"raw ${x}";
   `include` / `import` 的路径只接受普通字符串
 - 未闭合的字符串吃到一个 EOF 为止的 `STRING_UNCLOSED` token，语法层因此只报一个干净错误
 
-## 三元与 try / switch / import
+## try / switch / import
+
+条件取值就用 `if`/`else`——它本身就是有值的表达式，所以不再需要三元运算符：
 
 ```
-let label = score > 60 ? 'pass' : 'fail';
+let label = if score > 60 { 'pass' } else { 'fail' };
 
 try { @ai('hi'); } catch (e) { @print(e); } finally { @log('info', 'done'); };
 try { 1; } catch { 0; };              # catch 的参数可省
@@ -386,7 +388,7 @@ let pt = Point[ x -> 1, y -> 2 ];
 let c0 = Color.Red;
 let raw = r"C:\tmp\new";
 let greet = f"hi ${name}";
-let label = 'a' in d ? 'has' : 'none';
+let label = if 'a' in d { 'has' } else { 'none' };
 try { @print(label); } catch (e) { 0; };
 switch label { case 'has': @print(total); default: 0; };
 let text = @event('text');
@@ -420,7 +422,8 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
   圆括号本身只做分组，`argList`（0..n）用于调用与形参。`class` 继承用 `: expr, expr { }`。
 - `expr [ slice ]` 做下标与切片，`expr . name (args)` 做方法调用。
 - `fun` 是匿名函数：`let f = fun (x) { ... };`，没有 `fun 名字(...)` 的形式（用户明确不需要具名函数）。
-- 赋值是 `expr` 里优先级最低、右结合的候选；`? :` 在它之上，`in` 与比较运算同级。
+- 赋值是 `expr` 里优先级最低、右结合的候选；`in` 与比较运算同级。
+- **没有三元运算符**：条件取值直接用 `if`/`else`（它就是表达式，有值），无需 `? :`。
 - `in` 是二元运算符，和 `foreach ... in ...` 不冲突：`foreach` 后面是 `varList KEY_IN expr`。
 - `@xxx(...)` 导出是**表达式**（`# ExportExpr`），不再是单独的语句规则：这样 `let t = @ai(...)` 才写得出来，
   而 `@print(...);` 这种语句形态由「表达式 + `;`」自动覆盖，不必再有一条只在语句位置生效的规则。

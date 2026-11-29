@@ -13,7 +13,7 @@ jumpLabel : '<' ( IDENTIFIER | NUMBER ) '>' ;	// 跳转目标：<名字> 或 <�
 
 block : '{' statement* expr? '}' ;			// 程序段：自带作用域，末尾裸表达式是它的值
 list : '$' '[' (expr ',')* expr? ']' ;		// 列表 $[a, b, c]
-pair : expr ':' expr ;									// 字典里的一项（键: 值）
+pair : lvalue ':' expr ;						// 字典里的一项（键: 值）
 dict : '$' '{' (pair ',')* pair? '}' ;		// 字典 ${k: v, ...}
 tuple : '$' '(' (expr ',')* expr? ')' ;		// 元组 $(a)、$(a, b, c)，含一元组
 paren : '(' expr ')' ;						// 括号分组 (x)

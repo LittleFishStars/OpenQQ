@@ -13,7 +13,6 @@ SEMI     : ';' ;
 COMMA    : ',' ;
 COLON    : ':' ;
 DOLLAR   : '$' ;
-QUESTION : '?' ;
 AT       : '@' ;
 DOT      : '.' ;
 ARROW    : '->' ;
