@@ -1,5 +1,5 @@
-grammar TIECore;
-import TIELexer;
+grammar OQLCore;
+import OQLLexer;
 options { language = CSharp; }
 
 program : ( NEWLINE* statement* expr? ) EOF ;

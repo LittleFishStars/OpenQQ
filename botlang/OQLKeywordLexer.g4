@@ -1,4 +1,4 @@
-lexer grammar TIEKeywordLexer;
+lexer grammar OQLKeywordLexer;
 
 KEY_LET     : 'let' ;
 KEY_FUN     : 'fun' ;

@@ -39,5 +39,5 @@ native/bin/
 compose.override.yaml
 docker-data/
 
-# botlang：ANTLR IDEA 插件生成的 parser/lexer 产物（C# / Java），仅参考不入库
+# IDE 的 ANTLR 插件在 .g4 内容变化时自动重建的产物（C# / Java 混存），不入库
 botlang/.antlr/

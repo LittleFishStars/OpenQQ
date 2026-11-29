@@ -1,4 +1,4 @@
-lexer grammar TIEOperatorLexer;
+lexer grammar OQLOperatorLexer;
 
 OP_ADD      : '+' ;
 OP_SUB      : '-' ;

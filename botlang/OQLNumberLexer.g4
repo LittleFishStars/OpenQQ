@@ -1,4 +1,4 @@
-lexer grammar TIENumberLexer;
+lexer grammar OQLNumberLexer;
 
 fragment BINARY_NUMBER  : '0' [bB] [01_]+ ;
 fragment OCTAL_NUMBER   : '0' [oO] [0-7_]+ ;

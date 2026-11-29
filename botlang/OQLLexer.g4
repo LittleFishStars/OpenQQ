@@ -1,5 +1,5 @@
-lexer grammar TIELexer;
-import TIENumberLexer, TIEOperatorLexer, TIEKeywordLexer;
+lexer grammar OQLLexer;
+import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer;
 
 BRACE_SL  : '(' ;
 BRACE_SR  : ')' ;
