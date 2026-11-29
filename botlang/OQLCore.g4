@@ -1,6 +1,5 @@
 parser grammar OQLCore;
 options { language = TypeScript; tokenVocab = OQLLexer; }
-import OQLExport;
 
 program : includeStatement* statement* expr? EOF ;	// include 必须在最前面；末尾裸表达式是本程序的值
 includeStatement : KEY_INCLUDE STRING endStatement ;	// 引入头文件（头文件由另一门语言解析）
@@ -43,7 +42,18 @@ switchClause
 	| KEY_DEFAULT COLON statement*
 	;
 callExpression : IDENTIFIER argList ;
+
 importExpression : KEY_IMPORT STRING ;	// 导入并返回被导入程序末尾表达式的值
+
+// —— 对外接口（原 OQLExport.g4，已并入本文件）——
+// 导出表达式是与「外部」通信的唯一语法入口：名字由外部程序运行时注册，语法层只认形状不认名字。
+exportExpression
+	: '@' exportName ( '(' ( expr ( ',' expr )* )? ')' )?		// @名字 或 @名字(参数...)
+	;
+
+exportName
+	: IDENTIFIER ( '.' IDENTIFIER )*								// 允许点分：@模块.名字
+	;
 
 expr
 	: expr '.' IDENTIFIER argList?                   # Invoke

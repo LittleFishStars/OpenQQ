@@ -14,7 +14,7 @@
 5. 四种循环（`while` / `do-while` / `for` / `foreach`）都支持 Python 风格的 `else` 分支；
 6. 新增 `break` / `continue`，循环 `else` 的「被 break 跳过」语义至此才成立；
 7. 对外接口：`@名字(参数...)` 导出表达式，主体/外部两层设计，名字由外部程序在运行时注册
-   （原先写死的 21 个导出名 token 已删除，`OQLExport.g4` 只保留形状）；
+   （原先写死的 21 个导出名 token 已删除，规则现并入 `OQLCore.g4`）；
 8. 新增三种注释（`#` 行注释 / `## ##` 块注释 / `### ###` 文档注释，文档注释内 `:tag` 是独立 token）。
    为此把 `OQLCore` 从 combined grammar 改成 parser grammar + `tokenVocab`（原因见「语法特征」）；
 9. 阶段一语言构造：赋值与复合赋值、`null`、`const`、可省初始化的 `let`、键值对 `$(k: v)`、列表 `$[...]`、字典 `${k: v, ...}`、元组 `$(...)`、
@@ -31,9 +31,12 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / expr 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
-| `OQLLexer.g4` | 主语言的**全部词法**都在这里：标点、字符串、数字、运算符、关键字、字面量词、三种注释、`IDENTIFIER`、空白，以及文档注释的 `DOC_MODE`（不再拆分片，顺序即优先级） |
-| `OQLExport.g4` | 对外接口（parser grammar）：`@名字(参数...)` 的唯一规则；名字运行时由外部注册，语法层不枚举 |
+| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / expr / exportExpression 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
+| `OQLLexer.g4` | 主语言的**组合 lexer**：标点、字符串、字面量词、三种注释、空白、文档注释的 `DOC_MODE`；数字/运算符/关键字/标识符靠 import 合入（import 顺序即优先级） |
+| `OQLNumberLexer.g4` | 数字：二/八/十六进制、小数、科学计数（`e` / `p` 指数） |
+| `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减、赋值与复合赋值 |
+| `OQLKeywordLexer.g4` | 关键字（22 个） |
+| `OQLIdentifierLexer.g4` | `IDENTIFIER`，排在 import 列表**最后**，保证关键字优先 |
 | `OQLHeader.g4` | **头文件是另一门独立的小语言**：combined grammar，自带词法与 parser，入口 `header()`；注释是 `//` `/* */` `''' '''`，`#` 只用于命名空间；与主语言零 import，只有主语言的 `include` 语句指向它 |
 
 `.antlr/` 是 IDE 的 ANTLR 插件在 `.g4` 内容变化时自动重建的产物目录（实验确认：改内容必重建，仅 `touch` 不会），
@@ -270,10 +273,10 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
 | --- | --- |
 | `TIECore.g4` → `grammar TIECore;` | `OQLCore.g4` → `grammar OQLCore;` |
 | `TIELexer.g4` | `OQLLexer.g4` |
-| `TIENumberLexer.g4` | 数字规则 → 现已并入 `OQLLexer.g4` |
-| `TIEOperatorLexer.g4` | 运算符规则 → 现已并入 `OQLLexer.g4` |
-| `TIEKeywordLexer.g4` | 关键字规则 → 现已并入 `OQLLexer.g4` |
-| （原 `OQLLexer.g4` 内的 `IDENTIFIER`） | 现排在 `OQLLexer.g4` 关键字之后（保证关键字优先） |
+| `TIENumberLexer.g4` | `OQLNumberLexer.g4` |
+| `TIEOperatorLexer.g4` | `OQLOperatorLexer.g4` |
+| `TIEKeywordLexer.g4` | `OQLKeywordLexer.g4` |
+| （原 `OQLLexer.g4` 内的 `IDENTIFIER`） | `OQLIdentifierLexer.g4`（排在 import 最后，保证关键字优先） |
 
 ## 语法特征与约束
 
@@ -307,13 +310,12 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
 根因是 ANTLR 的 import 合并顺序——**引用方自己写的规则排在 import 进来的规则之前**，等长匹配时先定义者胜，
 而 `IDENTIFIER` 原先就写在 `OQLLexer.g4` 里，`KEY_*` 是 import 来的。
 
-修法：让 `IDENTIFIER` 排在所有关键字**之后**。早期做法是把它单独成文件、放在 `import` 列表最后；
-现在词法已全部合并进 `OQLLexer.g4`，直接把它写在关键字与 `BOOLEAN`/`NULL` 之后即可：
+修法：让 `IDENTIFIER` 排在所有关键字**之后**。当前做法是把它单独成 `OQLIdentifierLexer.g4`，
+并放在 `OQLLexer.g4` 的 import 列表最末——ANTLR 把 import 进来的规则接在自有规则之后、按引入顺序排列，
+所以关键字先于标识符匹配：
 
 ```
-// ... 关键字、BOOLEAN、NULL、注释 ...
-IDENTIFIER : [_\p{Letter}]+ [\p{Letter}_0-9]* ;
-WS         : [ \t\r\n]+ -> channel(HIDDEN) ;
+import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLIdentifierLexer;
 ```
 
 实测 token 流：`for foreach in let` → `'for'` `'foreach'` `'in'` `'let'`，全部是关键字；

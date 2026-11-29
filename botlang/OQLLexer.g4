@@ -1,9 +1,10 @@
 lexer grammar OQLLexer;
 options { language = TypeScript; }
 
-// 词法全部集中在本文件：标点、字符串、数字、运算符、关键字、注释、标识符、空白，以及文档注释的 DOC_MODE。
-// 顺序有讲究：IDENTIFIER 必须排在关键字（和 BOOLEAN/NULL）之后——ANTLR 在等长匹配时先定义者胜，
-// 否则 let/for 这类词会被当成标识符；#命名空间 也必须排在 #行注释 之前。
+// 组合 lexer：本文件放标点、字符串、字面量词、注释、空白与文档注释的 DOC_MODE；
+// 数字 / 运算符 / 关键字 / 标识符在分片文件里，靠 import 合并 —— 顺序就是优先级：
+// 先是本文件自有规则，再按 import 列表的顺序（关键字必须排在 IDENTIFIER 之前）。
+import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLIdentifierLexer;
 
 // —— 标点 ——
 BRACE_SL  : '(' ;
@@ -36,122 +37,6 @@ STRING_UNCLOSED_S : '\'' ( ESCAPE | ~['] )* EOF ;
 STRING_UNCLOSED_D : '"' ( ESCAPE | ~["] )* EOF ;
 STRING_UNCLOSED_B : '`' ( ESCAPE | ~[`] )* EOF ;
 
-// —— 数字 ——
-fragment BINARY_NUMBER  : '0' [bB] [01_]+ ;
-fragment OCTAL_NUMBER   : '0' [oO] [0-7_]+ ;
-fragment HEX_NUMBER     : '0' [xX] [0-9a-fA-F_]+ ;
-fragment INTEGER        : [0-9_]+ ;
-fragment INTEGER_DECIMAL_NUMBER
-    : INTEGER '.' INTEGER?
-    | '.' INTEGER
-    ;
-fragment BINARY_DECIMAL_NUMBER
-    : BINARY_NUMBER '.' [01_]*
-    | '0' [bB] '.' [01_]+
-    ;
-fragment OCTAL_DECIMAL_NUMBER
-    : OCTAL_NUMBER '.' [0-7_]*
-    | '0' [oO] '.' [0-7_]+
-    ;
-fragment HEX_DECIMAL_NUMBER
-    : HEX_NUMBER '.' [0-9a-fA-F_]*
-    | '0' [xX] '.' [0-9a-fA-F_]+
-    ;
-fragment INTEGER_NUMBER
-    : INTEGER
-    | INTEGER_DECIMAL_NUMBER
-    ;
-fragment OTHER_NUMBER
-    : BINARY_NUMBER | BINARY_DECIMAL_NUMBER
-    | OCTAL_NUMBER | OCTAL_DECIMAL_NUMBER
-    | HEX_NUMBER | HEX_DECIMAL_NUMBER
-    ;
-fragment SCIENTIFIC_NUMBER
-    : INTEGER_NUMBER [eE] [+-]? INTEGER
-    | OTHER_NUMBER [pP] [+-]? INTEGER
-    ;
-NUMBER
-    : OTHER_NUMBER
-    | INTEGER_NUMBER
-    | SCIENTIFIC_NUMBER
-    ;
-
-// —— 运算符 ——
-OP_ADD  : '+' ;
-OP_SUB  : '-' ;
-OP_MUL  : '*' ;
-OP_DIV  : '/' ;
-OP_EDIV : '//' ;
-OP_MOD  : '%' ;
-OP_PMOD : '%%' ;
-OP_POW  : '**' ;
-
-OP_BIT_AND  : '&' ;
-OP_BIT_OR   : '|' ;
-OP_BIT_XOR  : '^' ;
-OP_BIT_NEG  : '~' ;
-OP_BIT_SL   : '<<' ;
-OP_BIT_SR   : '>>' ;
-OP_BIT_USR  : '>>>' ;
-
-OP_LOG_AND  : '&&' ;
-OP_LOG_OR   : '||' ;
-OP_LOG_NOT  : '!' ;
-OP_LOG_EQ   : '==' ;
-OP_LOG_SEQ  : '===' ;
-OP_LOG_NEQ  : '!=' ;
-OP_LOG_GT   : '>' ;
-OP_LOG_LT   : '<' ;
-OP_LOG_GE   : '>=' ;
-OP_LOG_LE   : '<=' ;
-
-OP_INC  : '++' ;
-OP_DEC  : '--' ;
-
-
-OP_ASSIGN   : '=' ;
-
-OP_ASSIGN_ADD   : '+=' ;
-OP_ASSIGN_SUB   : '-=' ;
-OP_ASSIGN_MUL   : '*=' ;
-OP_ASSIGN_DIV   : '/=' ;
-OP_ASSIGN_EDIV  : '//=' ;
-OP_ASSIGN_MOD   : '%=' ;
-OP_ASSIGN_PMOD  : '%%=' ;
-OP_ASSIGN_POW   : '**=' ;
-
-OP_ASSIGN_BIT_AND   : '&=' ;
-OP_ASSIGN_BIT_OR    : '|=' ;
-OP_ASSIGN_BIT_XOR   : '^=' ;
-OP_ASSIGN_BIT_NEG   : '~=' ;
-OP_ASSIGN_BIT_SL    : '<<=' ;
-OP_ASSIGN_BIT_SR    : '>>=' ;
-OP_ASSIGN_BIT_USR   : '>>>=' ;
-
-// —— 关键字 ——
-KEY_LET     : 'let' ;
-KEY_FUN     : 'fun' ;
-KEY_RETURN  : 'return' ;
-KEY_CLASS   : 'class' ;
-KEY_IF      : 'if' ;
-KEY_ELSE    : 'else' ;
-KEY_DO      : 'do' ;
-KEY_WHILE   : 'while' ;
-KEY_FOR     : 'for' ;
-KEY_FOREACH : 'foreach' ;
-KEY_IN      : 'in' ;
-KEY_BREAK   : 'break' ;
-KEY_CONTINUE: 'continue' ;
-KEY_CONST   : 'const' ;
-KEY_SWITCH  : 'switch' ;
-KEY_CASE    : 'case' ;
-KEY_DEFAULT : 'default' ;
-KEY_TRY     : 'try' ;
-KEY_CATCH   : 'catch' ;
-KEY_FINALLY : 'finally' ;
-KEY_IMPORT  : 'import' ;
-KEY_INCLUDE : 'include' ;
-
 // —— 字面量词 ——
 BOOLEAN : 'true' | 'false' ;
 NULL    : 'null' ;
@@ -166,8 +51,6 @@ BLOCK_COMMENT_UNCLOSED : '##' ( ~'#' | '#' ~'#' )* '#'? EOF -> channel(HIDDEN) ;
 // 归属由 AST 构建器按「紧贴语句前」判断。DOC_* 仍是独立 token，标签照旧可读。
 DOC_OPEN      : '###' -> pushMode(DOC_MODE), channel(HIDDEN) ;
 
-// —— 标识符与空白（IDENTIFIER 放最后，保证关键字优先）——
-IDENTIFIER : [_\p{Letter}]+ [\p{Letter}_0-9]* ;
 WS         : [ \t\r\n]+ -> channel(HIDDEN) ;
 
 // 文档注释内部
