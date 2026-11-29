@@ -38,3 +38,6 @@ native/bin/
 # 本机部署覆盖（含 OneBot 令牌）与运行时数据
 compose.override.yaml
 docker-data/
+
+# botlang：ANTLR IDEA 插件生成的 parser/lexer 产物（C# / Java），仅参考不入库
+botlang/.antlr/
