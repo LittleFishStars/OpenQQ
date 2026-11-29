@@ -27,8 +27,9 @@
 12. 层标签：`<名字>` 贴在函数与四种循环前，`break` / `continue` 可用 `<名字>` 或 `<数字>` 跳到指定层
    （`return` 不参与，仍只返回值）；
 13. 字符串前缀：`r`（原始）、`f`（插值）、`rf` / `fr`（兼任），词法层是四个独立 token；
-14. 枚举 `enum Color { Red, Green = 3 };`、结构体 `struct Point { x: int; y: int; };` 与字面量
-   `Point { x: 1, y: 2 }`；`var` 规则支持 `名字: 类型`，所以 `let a: int = 1;` 也成立。
+14. 枚举与结构体都是**匿名值**，用 `let` 绑定：`let Color = enum { Red, Green = 3 };`、
+   `let Point = struct { x: int; y: int; };`，字面量 `Point { x: 1, y: 2 }`；
+   `var` 规则支持 `名字: 类型`，所以 `let a: int = 1;` 也成立。
 
 其余语言设计尚未改动。
 
@@ -119,28 +120,24 @@ let p = $(k: 1);                      # 键值对类型
 
 ## 枚举与结构体
 
-枚举项之间用逗号，可显式给值（不给就按 0 起递增）：
+两者都是**匿名值**，和 `fun` 一样靠 `let` 绑定名字——不是 C 那种 `enum Color { ... }` 的声明式写法：
 
 ```
-enum Color { Red, Green, Blue };
-enum Status { Ok = 0, Failed = 1 };
-let c = Color.Red;              # 成员照常走 expr.name
-```
+let Color = enum { Red, Green, Blue };
+let Status = enum { Ok = 0, Failed = 1 };
+let c = Color.Red;                       # 成员照常走 expr.name
 
-结构体字段写成 `名字: 类型;`（类型可省，语法层不校验类型体系）：
-
-```
-struct Point { x: int; y: int; };
+let Point = struct { x: int; y: int; };  # 字段：名字: 类型;（类型可省）
 let p = Point { x: 1, y: 2 };
 let x0 = p.x;
 ```
 
-- 两种声明都是**表达式**（和 `let` / `fun` / `class` 一样），当语句用时要跟 `;`
-- 结构体字面量 `Point { 字段: 值, ... }` **至少要有一个字段**——正是这条限制让
-  `while x { }` / `if a { }` 不会被误判成字面量
-- 空字面量 `Point { }` 目前不支持（会报语法错），需要时先写一个字段
+- `enum` / `struct` 后面**不跟名字**，名字由外层的 `let` 给它；所以它们也能直接当别的表达式的值
+- 枚举项之间用逗号，可显式 `= 值`（不给就按 0 起递增）；空枚举合法
+- 结构体字段之间用 `;`；字面量写成 `Point { 字段: 值, ... }`，**至少要有一个字段**——
+  正是这条限制让 `while x { }` / `if a { }` 不会被误判成字面量
+- 空字面量 `Point { }` 目前不支持（会报语法错）
 - 字段缺失、多余字段、类型不匹配、枚举值冲突，都是实现层的语义检查
-- `enum` / `struct` 引入的名字进入普通标识符命名空间，和其它名字一样可以被遮蔽
 
 ## 字符串与前缀
 
@@ -348,8 +345,8 @@ foreach x in $[1, 2] { if x < 2 { continue; }; };
 let total = 0;
 foreach x in $[1, 2] { total += x; };
 let d = ${a: 1, b: 2};
-enum Color { Red, Green = 3 };
-struct Point { x: int; y: int; };
+let Color = enum { Red, Green = 3 };
+let Point = struct { x: int; y: int; };
 let pt = Point { x: 1, y: 2 };
 let c0 = Color.Red;
 let raw = r"C:\tmp\new";

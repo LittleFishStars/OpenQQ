@@ -22,10 +22,10 @@ paren : BRACE_SL expr BRACE_SR ;								// 括号分组 (x)
 slice : expr (':' expr)? (':' expr)? ;
 enumItem : IDENTIFIER ( '=' expr )? ;			// 枚举项，可显式给值
 enum : BRACE_LL ( enumItem ( ',' enumItem )* )? BRACE_LR ;	// 项之间用逗号
-enumExpression : KEY_ENUM IDENTIFIER enum ;		// enum Color { Red, Green = 3 }
+enumExpression : KEY_ENUM enum ;			// 匿名，和 fun 一样：let Color = enum { Red, Green = 3 };
 
 struct : BRACE_LL ( var endStatement )* BRACE_LR ;
-structExpression : KEY_STRUCT IDENTIFIER struct ;	// struct Point { x: int; y: int; }
+structExpression : KEY_STRUCT struct ;		// 匿名：let Point = struct { x: int; y: int; };
 // 结构体字面量：Point { x: 1, y: 2 }；要求至少一个字段，避免和 if/while 后面的块撞车
 structInit : IDENTIFIER BRACE_LL structFieldInit ( ',' structFieldInit )* BRACE_LR ;
 structFieldInit : IDENTIFIER ':' expr ;
