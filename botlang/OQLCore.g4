@@ -2,25 +2,12 @@ parser grammar OQLCore;
 options { language = TypeScript; tokenVocab = OQLLexer; }
 import OQLExport;
 
-program : statement* expr? EOF ;
+program : statement* expr? EOF ;		// 末尾裸表达式是本程序的值，import 它就是其返回值
 endStatement : ';' ;
-statement
-	: docComment? importStatement		// 导入
-	| docComment? expr endStatement		// 语句（前面可以贴一段文档注释）
-	| docComment						// 单独一段文档注释也合法，由前端决定它归属下一条语句
-	;
-importStatement : KEY_IMPORT STRING endStatement ;
-
-// 文档注释
-docComment : DOC_OPEN docContent* DOC_CLOSE ;
-docContent : docTag | DOC_TEXT | DOC_EOL ;
-docTag
-	: DOC_BRIEF | DOC_PARAM | DOC_RETURN | DOC_THROWS | DOC_EXAMPLE | DOC_NOTE
-	| DOC_SEE | DOC_AUTHOR | DOC_SINCE | DOC_TODO | DOC_TYPE | DOC_DEPRECATED | DOC_TAG_OTHER
-	;
+statement : expr endStatement ;	// 文档注释在隐藏通道，不参与语法；归属由 AST 构建器决定
 varList : IDENTIFIER (',' IDENTIFIER)* ;
 
-block : BRACE_LL statement* BRACE_LR ;
+block : BRACE_LL statement* expr? BRACE_LR ;	// 程序段：自带作用域，末尾裸表达式是它的值
 list : BRACE_ML expr (',' expr)* BRACE_MR ;
 argList : BRACE_SL ( expr (',' expr)* )? BRACE_SR ;				// 实参列表（0..n），调用/函数/类共用
 paren : BRACE_SL expr BRACE_SR ;								// 1 元括号
@@ -53,6 +40,7 @@ switchClause
 	| KEY_DEFAULT COLON statement*
 	;
 callExpression : IDENTIFIER argList ;
+importExpression : KEY_IMPORT STRING ;	// 导入并返回被导入程序末尾表达式的值
 
 expr
 	: expr '.' IDENTIFIER argList?                   # Invoke
@@ -93,6 +81,7 @@ expr
 	| tryExpression         # TryExpr
 	| switchExpression      # SwitchExpr
 	| callExpression        # CallExpr
+	| importExpression      # ImportExpr
 	| exportExpression      # ExportExpr
 	// 字面量
 	| IDENTIFIER                # IdentifierExpr
@@ -100,6 +89,7 @@ expr
 	| NULL                      # NullExpr
 	| ( '+' | '-' )? NUMBER     # NumberExpr
 	| STRING                    # StringExpr
+	| block                     # BlockExpr
 	| pair                      # PairExpr
 	| tuple                     # TupleExpr
 	| list                      # ListExpr

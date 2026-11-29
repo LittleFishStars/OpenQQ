@@ -17,7 +17,9 @@
 8. 新增三种注释（`#` 行注释 / `## ##` 块注释 / `### ###` 文档注释，文档注释内 `:tag` 是独立 token）。
    为此把 `OQLCore` 从 combined grammar 改成 parser grammar + `tokenVocab`（原因见「语法特征」）；
 9. 阶段一语言构造：赋值与复合赋值、`null`、`const`、可省初始化的 `let`、键值对 `(k: v)` 与字典（键值对列表）、
-   `in` 运算符、三元 `? :`、`try/catch/finally`、`switch/case/default`、`import`；同时删掉了悬空的 `goto`。
+   `in` 运算符、三元 `? :`、`try/catch/finally`、`switch/case/default`、`import`；同时删掉了悬空的 `goto`；
+10. 语义约定落地：文档注释只认「贴语句前」、成对未闭合的构造以 EOF 兜底、程序与程序段（块）都有值、
+   `import` 变成表达式以接收被导入程序的值。
 
 其余语言设计尚未改动。
 
@@ -25,7 +27,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program / statement / docComment / expr 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
+| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program / statement / block / expr 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
 | `OQLLexer.g4` | 独立 **lexer grammar**：括号、标点、字符串、布尔、空白、三种注释，以及文档注释的 `DOC_MODE`；关键字/标识符/数字/运算符/导出名靠 import 引入 |
 | `OQLNumberLexer.g4` | 数字：二/八/十六进制、小数、科学计数（`e` / `p` 指数） |
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减 |
@@ -111,8 +113,31 @@ switch cmd {
     default:    @reply('?');
 };
 
-import 'lib.oql';                     # 路径解析与加载顺序由实现层决定
+let lib = import 'lib.oql';           # import 是表达式，返回被导入程序末尾表达式的值
 ```
+
+## 程序段与程序值
+
+花括号块是**程序段**：自带变量作用域，末尾可以有一个裸表达式作为它的值。它同时是表达式，所以既能当语句，也能取值：
+
+```
+let v = { let a = 1; a + 1 };     # 块的值 = 2
+{ let t = 0; foreach x in [1, 2] { t += x; }; t };   # 程序段当语句
+let r = if cond { 1 } else { 2 }; # if 的块带尾表达式，整条 if 也有值
+let f = fun (x) { x + 1 };        # 函数体的尾表达式就是返回值
+```
+
+`program` 同理：**末尾的裸表达式是本程序的值**。
+
+```
+# lib.oql
+let base = 40;
+base + 2          # ← 程序的值 = 42
+```
+调用方用 `import` 表达式接住它：`let v = import 'lib.oql';`
+
+「有独立作用域」「`const` 不可再赋值」「尾表达式的值如何传」这些是语义，语法层只保证形状；
+块作为语句时仍需 `;`（它是表达式语句），作为程序末尾的裸表达式时不用。
 
 ## 注释
 
@@ -120,11 +145,11 @@ import 'lib.oql';                     # 路径解析与加载顺序由实现层�
 | --- | --- | --- |
 | `# 文字` | 行注释 | 到行尾，丢弃（进隐藏通道） |
 | `## ... ##` | 块注释 | 可跨行、不嵌套，丢弃 |
-| `### ... ###` | 文档注释 | **保留在语法树里**（`docComment`），内部 `:tag` 是独立 token |
+| `### ... ###` | 文档注释 | 走**隐藏通道**：parser 不消费，`DOC_*` 仍是独立 token（`:tag` 可读） |
 
 行注释为什么不用 `//`：`//` 已经是整除运算符（`OP_EDIV`）。
 
-文档注释里以 `:` 开头的标识符会切成 `docTag`，已登记的有：
+文档注释里以 `:` 开头的标识符会切成独立 token，已登记的有：
 
 | tag | 用途 | tag | 用途 |
 | --- | --- | --- | --- |
@@ -139,10 +164,17 @@ import 'lib.oql';                     # 路径解析与加载顺序由实现层�
 
 位置与边界：
 
-- 可以贴在**任何语句前**（`### ... ###` 后面紧跟语句），解析成该语句的一部分；
-- 后面没有语句时单独成句，由前端决定归属下一条语句；
+- **只能贴在语句前**：`### ... ###` 紧贴某条语句（中间只有空白/换行）时，由 AST 构建器挂到该语句上；
+- 其余位置（文件末尾、`}` 之前、两条语句之间、甚至表达式中间）一律**退化为普通注释**：因为文档注释整段在
+  隐藏通道里，parser 根本不看它，所以**任何位置都不会报错**，构建器无视即可；
+- 归属规则只有一条：`docComment` 在一个语句的首 token 左侧、且中间没有其他可见 token → 挂载；否则丢弃；
 - 除 `:tag` 外都是普通文本：`时间 12:30` 这种冒号后跟数字的写法不会被误认成 tag（`DOC_TEXT` 里 `':' ~[\p{Letter}_]` 兜住）；
-- 已知限制：未闭合的 `##` / `###` 得不到精确报错——`##` 会退化成两个行注释，`###` 会一直待在文档模式里直到文件尾才报语法错。
+- **成对但未闭合的构造以 EOF 兜底**：
+  - 未闭合的 `##` 块注释 → 一直匹配到文件末尾，当注释吞掉（`BLOCK_COMMENT_UNCLOSED`）；
+  - 未闭合的 `###` 文档注释 → 停在文档模式里吃到文件末尾，反正 parser 看不见，不报错；
+  - 未闭合的字符串 → 吃到一个 EOF 为止的独立 token（`STRING_UNCLOSED_{S,D,B}`），parser 不认识它，
+    于是报一个干净的语法错误，而不是一串 token recognition error；
+  - 括号类 `( [ {` 仍按语法报 `mismatched input '<EOF>'`（语法层没做宽松兜底）。
 
 ## 对外接口（`@` 导出）
 
@@ -236,7 +268,8 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
   `program` / `block` / `list` / `tuple` / `paren` / `varList` / `let` / `class` 里的 `NEWLINE*?` 引用全部删掉。
 - **表达式式语言**：`let` / `fun` / `class` / `if` / `while` / `do-while` / `for` / `foreach` / `return` 都是 expr 的候选，
   语句只是 `expr endStatement`。
-- 代码块用 `{}`，列表 `[]`，元组/调用/分组统一用 `()`；`class` 继承用 `: expr, expr { }`。
+- 代码块 `{}` 是程序段（见上），列表 `[]`；圆括号按元数分流：`paren`(1) / `pair`(冒号) / `tuple`(逗号 ≥2) /
+  `argList`(0..n，调用与形参)。`class` 继承用 `: expr, expr { }`。
 - `expr [ slice ]` 做下标与切片，`expr . name (args)` 做方法调用。
 - `fun` 是匿名函数：`let f = fun (x) { ... };`，没有 `fun 名字(...)` 的形式（用户明确不需要具名函数）。
 - 赋值是 `expr` 里优先级最低、右结合的候选；`? :` 在它之上，`in` 与比较运算同级。
