@@ -22,6 +22,8 @@ KEY_CATCH   : 'catch' ;
 KEY_FINALLY : 'finally' ;
 KEY_IMPORT  : 'import' ;
 KEY_INCLUDE : 'include' ;
+KEY_ENUM    : 'enum' ;
+KEY_STRUCT  : 'struct' ;
 
 
 IDENTIFIER : [_\p{Letter}]+ [\p{Letter}_0-9]* ;

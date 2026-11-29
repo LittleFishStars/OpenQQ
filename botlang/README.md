@@ -26,7 +26,9 @@
    两边零 import，主语言词法里不再有 `NS_DECL` / `ARROW`；
 12. 层标签：`<名字>` 贴在函数与四种循环前，`break` / `continue` 可用 `<名字>` 或 `<数字>` 跳到指定层
    （`return` 不参与，仍只返回值）；
-13. 字符串前缀：`r`（原始）、`f`（插值）、`rf` / `fr`（兼任），词法层是四个独立 token。
+13. 字符串前缀：`r`（原始）、`f`（插值）、`rf` / `fr`（兼任），词法层是四个独立 token；
+14. 枚举 `enum Color { Red, Green = 3 };`、结构体 `struct Point { x: int; y: int; };` 与字面量
+   `Point { x: 1, y: 2 }`；`var` 规则支持 `名字: 类型`，所以 `let a: int = 1;` 也成立。
 
 其余语言设计尚未改动。
 
@@ -34,7 +36,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / expr / exportExpression 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
+| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / expr / exportExpression / enum / struct 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
 | `OQLLexer.g4` | 主语言的**组合 lexer**：只负责装配，全部规则都在下面 5 个分片里（import 顺序即优先级） |
 | `OQLPunctLexer.g4` | 标点：`() [] {} ; , : $ ? @ .` |
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减、赋值与复合赋值 |
@@ -114,6 +116,31 @@ let p = $(k: 1);                      # 键值对类型
 | `f(a, b)` / `fun (x, y)` / `class (A)` | `argList` | 实参/形参/父类，0..n |
 
 `a[0]`、`a[1:2]` 仍是下标与切片（没有 `$`）。
+
+## 枚举与结构体
+
+枚举项之间用逗号，可显式给值（不给就按 0 起递增）：
+
+```
+enum Color { Red, Green, Blue };
+enum Status { Ok = 0, Failed = 1 };
+let c = Color.Red;              # 成员照常走 expr.name
+```
+
+结构体字段写成 `名字: 类型;`（类型可省，语法层不校验类型体系）：
+
+```
+struct Point { x: int; y: int; };
+let p = Point { x: 1, y: 2 };
+let x0 = p.x;
+```
+
+- 两种声明都是**表达式**（和 `let` / `fun` / `class` 一样），当语句用时要跟 `;`
+- 结构体字面量 `Point { 字段: 值, ... }` **至少要有一个字段**——正是这条限制让
+  `while x { }` / `if a { }` 不会被误判成字面量
+- 空字面量 `Point { }` 目前不支持（会报语法错），需要时先写一个字段
+- 字段缺失、多余字段、类型不匹配、枚举值冲突，都是实现层的语义检查
+- `enum` / `struct` 引入的名字进入普通标识符命名空间，和其它名字一样可以被遮蔽
 
 ## 字符串与前缀
 
@@ -321,6 +348,10 @@ foreach x in $[1, 2] { if x < 2 { continue; }; };
 let total = 0;
 foreach x in $[1, 2] { total += x; };
 let d = ${a: 1, b: 2};
+enum Color { Red, Green = 3 };
+struct Point { x: int; y: int; };
+let pt = Point { x: 1, y: 2 };
+let c0 = Color.Red;
 let raw = r"C:\tmp\new";
 let greet = f"hi ${name}";
 let label = 'a' in d ? 'has' : 'none';

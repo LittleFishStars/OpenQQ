@@ -5,7 +5,8 @@ program : includeStatement* statement* expr? EOF ;		// include 必须在最前�
 endStatement : ';' ;
 includeStatement : KEY_INCLUDE STRING endStatement ;	// 引入头文件（头文件由另一门语言解析）
 statement : expr endStatement ;							// 文档注释在隐藏通道，不参与语法；归属由 AST 构建器决定
-varList : IDENTIFIER (',' IDENTIFIER)* ;
+var : IDENTIFIER (':' IDENTIFIER)? ;	// 变量声明：名字: 类型
+varList : var (',' var)* ;
 
 labelPrefix : '<' IDENTIFIER '>' ;				// 层标签：<名字> 贴在循环前面，给这一层起名
 jumpLabel : '<' ( IDENTIFIER | NUMBER ) '>' ;	// 跳转目标：<名字> 或 <数字>（数字从 0 起，0 = 最内层）
@@ -19,6 +20,15 @@ tuple : '$' BRACE_SL ( expr (',' expr)* )? BRACE_SR ;			// 元组 $(a)、$(a, b,
 argList : BRACE_SL ( expr (',' expr)* )? BRACE_SR ;				// 实参列表（0..n），调用/函数/类共用
 paren : BRACE_SL expr BRACE_SR ;								// 括号分组 (x)
 slice : expr (':' expr)? (':' expr)? ;
+enumItem : IDENTIFIER ( '=' expr )? ;			// 枚举项，可显式给值
+enum : BRACE_LL ( enumItem ( ',' enumItem )* )? BRACE_LR ;	// 项之间用逗号
+enumExpression : KEY_ENUM IDENTIFIER enum ;		// enum Color { Red, Green = 3 }
+
+struct : BRACE_LL ( var endStatement )* BRACE_LR ;
+structExpression : KEY_STRUCT IDENTIFIER struct ;	// struct Point { x: int; y: int; }
+// 结构体字面量：Point { x: 1, y: 2 }；要求至少一个字段，避免和 if/while 后面的块撞车
+structInit : IDENTIFIER BRACE_LL structFieldInit ( ',' structFieldInit )* BRACE_LR ;
+structFieldInit : IDENTIFIER ':' expr ;
 
 // 字符串字面量：四种前缀在词法层就是不同 token，AST 直接能看出是 r 还是 f 还是 rf
 stringLiteral : STRING | RAW_STRING | FORMAT_STRING | RAW_FORMAT_STRING ;
@@ -26,7 +36,7 @@ stringLiteral : STRING | RAW_STRING | FORMAT_STRING | RAW_FORMAT_STRING ;
 letExpression : KEY_LET varList ( '=' expr (',' expr)* )? ;			// 变量声明，可只声明不赋值
 constExpression : KEY_CONST varList '=' expr (',' expr)* ;			// 常量声明，必须初始化
 funcExpression : KEY_FUN argList block ;							// 函数表达式
-classExpression : KEY_CLASS argList (':' expr (',' expr)*)? block ;	// 类表达式
+classExpression : KEY_CLASS argList ( ':' expr (',' expr)* )? block ;	// 类表达式
 whileExpression : labelPrefix? KEY_WHILE expr block ( KEY_ELSE block )? ;							// while 表达式
 dowhileExpression : labelPrefix? KEY_DO block KEY_WHILE expr ( KEY_ELSE block )? ;					// do-while 表达式
 forExpression : labelPrefix? KEY_FOR expr? ';' expr? ';' expr? block ( KEY_ELSE block )? ;			// for 表达式
@@ -85,6 +95,8 @@ expr
 	| constExpression       # ConstExpr
 	| funcExpression        # FuncExpr
 	| classExpression       # ClassExpr
+	| enumExpression        # EnumExpr
+	| structExpression      # StructExpr
 	| returnExpression      # ReturnExpr
 	| whileExpression       # WhileExpr
 	| dowhileExpression     # DoWhileExpr
@@ -96,6 +108,7 @@ expr
 	| tryExpression         # TryExpr
 	| switchExpression      # SwitchExpr
 	| callExpression        # CallExpr
+	| structInit            # StructInitExpr
 	| importExpression      # ImportExpr
 	| exportExpression      # ExportExpr
 	// 字面量
