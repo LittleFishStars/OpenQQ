@@ -20,6 +20,9 @@ argList : BRACE_SL ( expr (',' expr)* )? BRACE_SR ;				// 实参列表（0..n）
 paren : BRACE_SL expr BRACE_SR ;								// 括号分组 (x)
 slice : expr (':' expr)? (':' expr)? ;
 
+// 字符串字面量：四种前缀在词法层就是不同 token，AST 直接能看出是 r 还是 f 还是 rf
+stringLiteral : STRING | RAW_STRING | FORMAT_STRING | RAW_FORMAT_STRING ;
+
 letExpression : KEY_LET varList ( '=' expr (',' expr)* )? ;			// 变量声明，可只声明不赋值
 constExpression : KEY_CONST varList '=' expr (',' expr)* ;			// 常量声明，必须初始化
 funcExpression : KEY_FUN argList block ;							// 函数表达式
@@ -100,7 +103,7 @@ expr
 	| BOOLEAN          			# BoolExpr
 	| NULL                      # NullExpr
 	| ( '+' | '-' )? NUMBER     # NumberExpr
-	| STRING                    # StringExpr
+	| stringLiteral             # StringExpr
 	| block                     # BlockExpr
 	| dict                      # DictExpr
 	| pair                      # PairExpr

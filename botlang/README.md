@@ -25,7 +25,8 @@
    `@名字(参数: 类型) -> 类型;` 声明外部内容；主语言只用 `include 'x.ohd';` 指向它（只允许在文件最前，可多条）。
    两边零 import，主语言词法里不再有 `NS_DECL` / `ARROW`；
 12. 层标签：`<名字>` 贴在函数与四种循环前，`break` / `continue` 可用 `<名字>` 或 `<数字>` 跳到指定层
-   （`return` 不参与，仍只返回值）。
+   （`return` 不参与，仍只返回值）；
+13. 字符串前缀：`r`（原始）、`f`（插值）、`rf` / `fr`（兼任），词法层是四个独立 token。
 
 其余语言设计尚未改动。
 
@@ -34,16 +35,12 @@
 | 文件 | 作用 |
 | --- | --- |
 | `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / expr / exportExpression 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
-| `OQLLexer.g4` | 主语言的**组合 lexer**：只负责装配，全部规则都在下面 9 个分片里（import 顺序即优先级） |
+| `OQLLexer.g4` | 主语言的**组合 lexer**：只负责装配，全部规则都在下面 5 个分片里（import 顺序即优先级） |
 | `OQLPunctLexer.g4` | 标点：`() [] {} ; , : $ ? @ .` |
-| `OQLStringLexer.g4` | 字符串：单/双/反引号 + 转义；未闭合的吃到一个 EOF 为止的独立 token |
-| `OQLNumberLexer.g4` | 数字：二/八/十六进制、小数、科学计数（`e` / `p` 指数） |
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减、赋值与复合赋值 |
 | `OQLCommentLexer.g4` | 三种注释 + 文档注释的 `DOC_MODE` 与全部 `DOC_*` token（lexical mode 只能在 lexer grammar 里，所以整组放在这里） |
-| `OQLLiteralLexer.g4` | 字面量词：`BOOLEAN`（`true`/`false`）、`NULL` |
-| `OQLKeywordLexer.g4` | 关键字（22 个） |
-| `OQLIdentifierLexer.g4` | `IDENTIFIER`，排在 import 列表**最后**，保证关键字优先 |
-| `OQLSpaceLexer.g4` | 空白（换行不是分隔符，全部丢弃） |
+| `OQLLiteralLexer.g4` | 字面量：数字（二/八/十六进制、小数、科学计数）、字符串（三种引号 + `r`/`f`/`rf`/`fr` 前缀 + 未闭合兜底）、`BOOLEAN`、`NULL` |
+| `OQLKeywordLexer.g4` | 关键字（22 个）+ `IDENTIFIER` + `WS`；标识符放在关键字之后，保证关键字优先 |
 | `OQLHeader.g4` | **头文件是另一门独立的小语言**：combined grammar，自带词法与 parser，入口 `header()`；注释是 `//` `/* */` `''' '''`，`#` 只用于命名空间；与主语言零 import，只有主语言的 `include` 语句指向它 |
 
 `.antlr/` 是 IDE 的 ANTLR 插件在 `.g4` 内容变化时自动重建的产物目录（实验确认：改内容必重建，仅 `touch` 不会），
@@ -117,6 +114,33 @@ let p = $(k: 1);                      # 键值对类型
 | `f(a, b)` / `fun (x, y)` / `class (A)` | `argList` | 实参/形参/父类，0..n |
 
 `a[0]`、`a[1:2]` 仍是下标与切片（没有 `$`）。
+
+## 字符串与前缀
+
+三种引号：`'…'`、`"…"`、`` `…` ``，支持 `\'` `\"` `` \` `` `\\` `\n` `\t` 转义。
+
+前缀共四种，**必须紧贴引号**（中间不能有空格）：
+
+| 前缀 | 含义 |
+| --- | --- |
+| 无 | 普通字符串，转义生效 |
+| `r` | 原始字符串：不解释转义，`r"C:\new"` 就是反斜杠 + n |
+| `f` | 插值字符串：`${表达式}` 是占位符，由解释器求值时二次解析 |
+| `rf` / `fr` | 两者兼任 |
+
+```
+let a = "普通";
+let b = r"C:\path\new";                      # 原样保留，不解释 \n
+let c = f"你好 ${@event('sender_name')}，共 ${1 + 2} 条";
+let d = rf"raw ${x}";
+```
+
+- 前缀在词法层就是不同 token：`STRING` / `RAW_STRING` / `FORMAT_STRING` / `RAW_FORMAT_STRING`，
+  所以 AST 直接能看出是哪种，不用回头再切字符串
+- 只有这四种组合合法：`rrr"x"`、`x"y"` 都不成立（会拆成标识符 + 字符串，报语法错）
+- `${…}` 里的内容是**主语言自己的表达式**，由解释器在求值时用同一套 parser 二次解析；
+  `include` / `import` 的路径只接受普通字符串
+- 未闭合的字符串吃到一个 EOF 为止的 `STRING_UNCLOSED` token，语法层因此只报一个干净错误
 
 ## 三元与 try / switch / import
 
@@ -297,6 +321,8 @@ foreach x in $[1, 2] { if x < 2 { continue; }; };
 let total = 0;
 foreach x in $[1, 2] { total += x; };
 let d = ${a: 1, b: 2};
+let raw = r"C:\tmp\new";
+let greet = f"hi ${name}";
 let label = 'a' in d ? 'has' : 'none';
 try { @print(label); } catch (e) { 0; };
 switch label { case 'has': @print(total); default: 0; };

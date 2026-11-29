@@ -22,15 +22,20 @@ NUMBER
 
 
 // 字符串
+// 前缀只有四种合法组合：r（原始，不处理转义）、f（插值，${表达式} 由解释器二次解析）、
+// rf / fr（两者兼任）。前缀与引号之间不能有空格。
 fragment ESCAPE : '\\' ( '\'' | '"' | '`' | '\\' | 'n' | 't' ) ;
-STRING
-	: '\'' ( ESCAPE | ~[\r\n'] )*? '\''
-    | '"' ( ESCAPE | ~[\r\n"] )*? '"'
-	| '`' ( ESCAPE | ~[`] )*? '`' 
-	;
-STRING_UNCLOSED_S : '\'' ( ESCAPE | ~['] )* EOF ;
-STRING_UNCLOSED_D : '"' ( ESCAPE | ~["] )* EOF ;
-STRING_UNCLOSED_B : '`' ( ESCAPE | ~[`] )* EOF ;
+fragment BODY_S : '\'' ( ESCAPE | ~[\r\n'] )*? '\'' ;
+fragment BODY_D : '"'  ( ESCAPE | ~[\r\n"] )*? '"' ;
+fragment BODY_B : '`'  ( ESCAPE | ~[`] )*? '`' ;
+fragment BODY  : BODY_S | BODY_D | BODY_B ;
+
+STRING            : BODY ;
+RAW_STRING        : 'r' BODY ;
+FORMAT_STRING     : 'f' BODY ;
+RAW_FORMAT_STRING : ( 'rf' | 'fr' ) BODY ;
+
+STRING_UNCLOSED : ( 'rf' | 'fr' | 'r' | 'f' )? ( '\'' ~[']* | '"' ~["]* | '`' ~[`]* ) EOF ;
 
 
 // 其他
