@@ -19,8 +19,17 @@ tuple : '$' '(' (expr ',')* expr? ')' ;		// 元组 $(a)、$(a, b, c)，含一元
 paren : '(' expr ')' ;						// 括号分组 (x)
 slice : expr (':' expr)? (':' expr)? ;
 
-arg : '...' var | var ('=' expr)? ;		// ...rest 不定长形参；否则 名字[: 类型][= 默认值]
-argList : '(' (arg ',')* arg? ')' ;
+// 形参分四段，顺序固定：必需 → 带默认值 → *位置收集 → **命名收集
+// '*' / '**' 复用乘号与幂号 token：形参位置没有左操作数，不会歧义
+argList : '(' argReqs? argOpts? argRest? ')' ;
+argReqs : requiredParam ( ',' requiredParam )* ;
+argOpts : ','? optionalParam ( ',' optionalParam )* ;
+argRest : ','? starParam ( ','? namedRestParam )? | ','? namedRestParam ;
+starParam : '*' var ;
+namedRestParam : '**' var ;
+requiredParam : var ;
+optionalParam : var '=' expr ;
+		// *rest 收多余位置实参；**named 收多余命名实参，两者可同时出现，* 在前
 
 enumItem : IDENTIFIER ( '=' expr )? ;
 enumExpression : KEY_ENUM '{' (enumItem ',')* enumItem? '}' ;
@@ -55,8 +64,11 @@ switchClause
 	: KEY_CASE expr COLON statement*
 	| KEY_DEFAULT COLON statement*
 	;
-callArg : ( IDENTIFIER ':' )? expr ;		// 位置实参，或 名字: 值 命名实参
-callArgs : '(' ( callArg ',' )* callArg? ')' ;	// 调用实参：0..n 个
+// 实参：位置实参只能在命名实参前，顺序固定
+callArgs : '(' posArgs? namedArgs? ')' ;
+posArgs : expr ( ',' expr )* ;
+namedArgs : ','? namedArg ( ',' namedArg )* ;
+namedArg : IDENTIFIER ':' expr ;
 
 throwExpression : KEY_THROW expr ;			// 抛错，值就是错误对象
 // 触发器：外部调用 @名字 时执行后面的 block；括号里是形参名（可带类型）

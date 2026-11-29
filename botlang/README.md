@@ -31,7 +31,8 @@
    `let Point = struct { x: int; y: int; };`，字面量 `Point[ x -> 1, y -> 2 ]`；
    `var` 规则支持 `名字: 类型`，所以 `let a: int = 1;` 也成立；
 16. `throw <expr>`：抛错，值即错误对象，由 `catch (e)` 绑定；
-17. 调用支持**命名实参**（`f(a: 1)`）与**不定长形参**（`fun (...rest)`）；
+17. 调用支持**命名实参**（位置实参只能写在命名实参之前）；形参支持两种不定长：
+   `*rest`（收多余位置实参）与 `**named`（收多余命名实参）；
 18. 解构：`let a, b = $[1, 2];` 按位置把列表/元组展开到多个名字；
 19. 触发器：`when @名字(形参) { ... }`，外部触发时执行该 block。
 15. `expr` 只保留**运算与赋值**，其余原子表达式拆到 `atomExpr`（再分 `declAtom` / `controlAtom` / `dataAtom`）；
@@ -170,21 +171,37 @@ if let x = 1 { 1; };                     # 条件里放声明（语法合法，�
 ## 函数与调用
 
 ```antlr
-arg     : '...' var | var ('=' expr)? ;                    // 形参
-callArg : ( IDENTIFIER ':' )? expr ;                       // 实参：位置 或 名字: 值
+// 形参：必需 → 带默认值 → *位置收集 → **命名收集（顺序固定）
+argList   : '(' argReqs? argOpts? argRest? ')' ;
+requiredParam : var ;                 // 名字[: 类型]
+optionalParam : var '=' expr ;        // 名字[: 类型] = 默认值
+starParam     : '*' var ;             // *rest：收多余的位置实参
+namedRestParam: '**' var ;            // **named：收多余的命名实参
+
+// 实参：位置实参只能写在命名实参前面
+callArgs : '(' posArgs? namedArgs? ')' ;
+namedArg : IDENTIFIER ':' expr ;
 ```
 
 ```
-let add = fun (a: int, b: int = 0, ...rest) { a + b; };    # 名字[: 类型][= 默认值]，...rest 收剩余
-add(1, 2);                  # 位置实参
-add(1, b: 5);               # 命名实参，可与位置实参混用（位置在前）
-add(1, 2, 3, 4);            # 多出来的进 rest
-@qq.send(text: 'hi', g: 1); # @导出 调用同样支持命名实参
+let f = fun (a: int, b: int = 0, *rest, **named) { a + b; };
+f(1, 2);                  # 位置实参
+f(1, b: 5);               # 位置在前、命名在后
+f(1, 2, 3, 4);            # 多出来的位置实参进 rest
+f(1, b: 5, extra: 1);     # 多出来的命名实参进 named
+@qq.send(text: 'hi');     # @导出 调用同样支持命名实参
 ```
 
-- `...rest` 必须放在形参表最后；绑定的值是实现层的元组/列表
-- 重复的参数名、未知的参数名、位置参数出现在命名参数之后，都由实现层报错
-- 语法上允许 `f(1, b: 2)` 这种混用；语义上按名字绑定
+顺序规则（都在语法层强制，写反了直接解析失败）：
+
+| 位置 | 允许 | 写反的后果 |
+| --- | --- | --- |
+| 实参 | 位置实参 → 命名实参 | `f(b: 2, 1)` ❌ |
+| 形参 | 必需 → 带默认值 → `*rest` → `**named` | `fun (a = 1, b)` ❌、`fun (**k, *r)` ❌ |
+
+- `*rest` 与 `**named` 各自最多一个，且 `*` 必须在 `**` 之前
+- 绑定的容器类型（列表/元组、字典）由实现层决定
+- `*` / `**` 复用乘号与幂号 token——形参位置没有左操作数，不会歧义
 
 ## 触发器 `when`
 
@@ -436,7 +453,7 @@ let total = 0;
 foreach x in $[1, 2] { total += x; };
 let d = ${a: 1, b: 2};
 let a2, b2 = $[1, 2];
-let adder = fun (x: int, y: int = 0, ...rest) { x + y; };
+let adder = fun (x: int, y: int = 0, *rest, **named) { x + y; };
 let s0 = adder(1, y: 2);
 when @message(from, text) { @reply(text); };
 let Color = enum { Red, Green = 3 };
