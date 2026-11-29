@@ -28,7 +28,7 @@
    （`return` 不参与，仍只返回值）；
 13. 字符串前缀：`r`（原始）、`f`（插值）、`rf` / `fr`（兼任），词法层是四个独立 token；
 14. 枚举与结构体都是**匿名值**，用 `let` 绑定：`let Color = enum { Red, Green = 3 };`、
-   `let Point = struct { x: int; y: int; };`，字面量 `Point[ x = 1, y = 2 ]`；
+   `let Point = struct { x: int; y: int; };`，字面量 `Point[ x -> 1, y -> 2 ]`；
    `var` 规则支持 `名字: 类型`，所以 `let a: int = 1;` 也成立；
 15. `expr` 只保留**运算与赋值**，其余原子表达式拆到 `atomExpr`（再分 `declAtom` / `controlAtom` / `dataAtom`）；
    所有原子都有值、都能参与运算。另有**形状分类**规则 `literal` / `typeRef` / `lvalue`，用于枚举值、类型位置、赋值左侧。
@@ -163,15 +163,15 @@ let Status = enum { Ok = 0, Failed = 1 };
 let c = Color.Red;                       # 成员照常走 expr.name
 
 let Point = struct { x: int; y: int; };  # 字段：名字: 类型;（类型可省）
-let p = Point[ x = 1, y = 2 ];           # 字面量：方括号、字段用 =
+let p = Point[ x -> 1, y -> 2 ];         # 字面量：方括号、字段用 ->
 let x0 = p.x;
 ```
 
 - `enum` / `struct` 后面**不跟名字**，名字由外层的 `let` 给它；所以它们也能直接当别的表达式的值
 - 枚举项之间用逗号，可显式 `= 值`（不给就按 0 起递增）；空枚举合法
-- 结构体字段之间用 `;`；字面量写成 `Point[ 字段 = 值, ... ]`（空 `Point[ ]` 也合法）
-- **单字段字面量有歧义**：`P[ x = 1 ]` 会被解析成「下标里的赋值」而不是结构体字面量，
-  两个以上字段（`P[ x = 1, y = 2 ]`）才稳定走字面量；要根治得给字面量换个记号（`{}` 会和块撞车）
+- 结构体字段之间用 `;`；字面量写成 `Point[ 字段 -> 值, ... ]`（空 `Point[ ]` 也合法）
+- 字段用 `->`（不是 `=`），所以 `P[ x -> 1 ]` 不会再和「下标里的赋值」混淆，单字段也稳；
+  `P[0]` 仍是下标、`P[i: j]` 仍是切片
 - 字段缺失、多余字段、类型不匹配、枚举值冲突，都是实现层的语义检查
 
 ## 字符串与前缀
@@ -382,7 +382,7 @@ foreach x in $[1, 2] { total += x; };
 let d = ${a: 1, b: 2};
 let Color = enum { Red, Green = 3 };
 let Point = struct { x: int; y: int; };
-let pt = Point[ x = 1, y = 2 ];
+let pt = Point[ x -> 1, y -> 2 ];
 let c0 = Color.Red;
 let raw = r"C:\tmp\new";
 let greet = f"hi ${name}";

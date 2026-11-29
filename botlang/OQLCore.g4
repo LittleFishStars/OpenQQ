@@ -11,23 +11,23 @@ varList : var (',' var)* ;
 labelPrefix : '<' IDENTIFIER '>' ;				// 层标签：<名字> 贴在循环前面，给这一层起名
 jumpLabel : '<' ( IDENTIFIER | NUMBER ) '>' ;	// 跳转目标：<名字> 或 <数字>（数字从 0 起，0 = 最内层）
 
-block : BRACE_LL statement* expr? BRACE_LR ;			// 程序段：自带作用域，末尾裸表达式是它的值
-list : '$' BRACE_ML (expr ',')* expr? BRACE_MR ;		// 列表 $[a, b, c]
+block : '{' statement* expr? '}' ;			// 程序段：自带作用域，末尾裸表达式是它的值
+list : '$' '[' (expr ',')* expr? ']' ;		// 列表 $[a, b, c]
 pair : expr ':' expr ;									// 字典里的一项（键: 值）
-dict : '$' BRACE_LL (pair ',')* pair? BRACE_LR ;		// 字典 ${k: v, ...}
-tuple : '$' BRACE_SL (expr ',')* expr? BRACE_SR ;		// 元组 $(a)、$(a, b, c)，含一元组
-paren : BRACE_SL expr BRACE_SR ;						// 括号分组 (x)
+dict : '$' '{' (pair ',')* pair? '}' ;		// 字典 ${k: v, ...}
+tuple : '$' '(' (expr ',')* expr? ')' ;		// 元组 $(a)、$(a, b, c)，含一元组
+paren : '(' expr ')' ;						// 括号分组 (x)
 slice : expr (':' expr)? (':' expr)? ;
 
 arg : var ('=' expr)? ;	
-argList : BRACE_SL (arg ',')* arg? BRACE_SR ;
+argList : '(' (arg ',')* arg? ')' ;
 
 enumItem : IDENTIFIER ( '=' literal )? ;
-enumExpression : KEY_ENUM BRACE_LL (enumItem ',')* enumItem? BRACE_LR ;
+enumExpression : KEY_ENUM '{' (enumItem ',')* enumItem? '}' ;
 
-structExpression : KEY_STRUCT BRACE_LL ( var endStatement )* BRACE_LR ;
-structInit : IDENTIFIER BRACE_ML ( structFieldInit ',' )* structFieldInit? BRACE_MR ;
-structFieldInit : IDENTIFIER '=' expr ;
+structExpression : KEY_STRUCT '{' ( var endStatement )* '}' ;
+structInit : IDENTIFIER '[' ( structFieldInit ',' )* structFieldInit? ']' ;
+structFieldInit : IDENTIFIER '->' expr ;	// 字段 值：x -> 1
 
 letExpression : KEY_LET varList ( '=' expr (',' expr)* )? ;				// 变量声明，可只声明不赋值
 constExpression : KEY_CONST varList '=' expr (',' expr)* ;				// 常量声明，必须初始化
@@ -47,15 +47,16 @@ ifelseExpression
 	;
 tryExpression 
 	: KEY_TRY block 
-	( KEY_CATCH ( BRACE_SL IDENTIFIER BRACE_SR )? block )* 
+	( KEY_CATCH ( '(' IDENTIFIER ')' )? block )* 
 	( KEY_FINALLY block )? 
 	;
-switchExpression : KEY_SWITCH expr BRACE_LL switchClause* BRACE_LR ;
+switchExpression : KEY_SWITCH expr '{' switchClause* '}' ;
 switchClause
 	: KEY_CASE expr COLON statement*
 	| KEY_DEFAULT COLON statement*
 	;
-callExpression : IDENTIFIER BRACE_SL (expr ',')* expr? BRACE_SR ;	// 函数调用表达式
+callArgs : '(' ( expr ',' )* expr? ')' ;			// 调用实参：0..n 个表达式
+callExpression : IDENTIFIER callArgs ;			// 函数调用表达式
 
 importExpression : KEY_IMPORT STRING ;	// 导入并返回被导入程序末尾表达式的值
 
@@ -73,8 +74,8 @@ exportName : IDENTIFIER ( '.' IDENTIFIER )*	;
 //   dataAtom     数据与调用：标识符、调用、结构体字面量、import/@导出、各字面量、容器、块、括号
 // 所有原子都有值，所以运算符两侧、条件、return……一律写 expr 即可。
 expr
-	: expr '.' IDENTIFIER argList?                  # Invoke
-	| expr BRACE_ML ( expr | slice ) BRACE_MR       # Select
+	: expr '.' IDENTIFIER callArgs?       # Invoke
+	| expr '[' ( expr | slice ) ']'       # Select
 	// 运算
 	| ( OP_BIT_NEG | OP_LOG_NOT ) expr                                  # PrefixOperation
 	| expr ( OP_INC | OP_DEC )                                          # PostfixOperation
@@ -88,15 +89,14 @@ expr
 	| expr KEY_IN expr                                                  # InOperation
 	| expr OP_LOG_AND expr                                              # LogicAndOperation
 	| expr OP_LOG_OR expr                                               # LogicOrOperation
-	| <assoc=right> expr QUESTION expr COLON expr                       # TernaryOperation
-	// 赋值：优先级最低、右结合；左边必须是可写目标
+	// 赋值
 	| <assoc=right> lvalue ( OP_ASSIGN
 	                       | OP_ASSIGN_ADD | OP_ASSIGN_SUB | OP_ASSIGN_MUL | OP_ASSIGN_DIV
 	                       | OP_ASSIGN_EDIV | OP_ASSIGN_MOD | OP_ASSIGN_PMOD | OP_ASSIGN_POW
 	                       | OP_ASSIGN_BIT_AND | OP_ASSIGN_BIT_OR | OP_ASSIGN_BIT_XOR | OP_ASSIGN_BIT_NEG
-	                       | OP_ASSIGN_BIT_SL | OP_ASSIGN_BIT_SR | OP_ASSIGN_BIT_USR ) expr   # AssignOperation
+	                       | OP_ASSIGN_BIT_SL | OP_ASSIGN_BIT_SR | OP_ASSIGN_BIT_USR ) expr   		# AssignOperation
 	// 原子
-	| atomExpr                                      # Atom
+	| atomExpr		# Atom
 	;
 
 atomExpr
@@ -139,7 +139,7 @@ dataAtom
 	| ( STRING | RAW_STRING | FORMAT_STRING | RAW_FORMAT_STRING ) 	# StringExpr
 	| block                     # BlockExpr
 	| dict                      # DictExpr
-	| BRACE_SL pair BRACE_SR    # PairExpr
+	| '(' pair ')'    			# PairExpr
 	| tuple                     # TupleExpr
 	| list                      # ListExpr
 	| paren                     # ParenExpr
@@ -148,6 +148,6 @@ dataAtom
 // —— 形状分类规则（只给受限位置用）——
 literal     : ( '+' | '-' )? NUMBER | STRING | RAW_STRING | FORMAT_STRING | RAW_FORMAT_STRING | BOOLEAN | NULL ;
 typeRef     : IDENTIFIER ( '.' IDENTIFIER )* ;
-lvalue      : IDENTIFIER ( '.' IDENTIFIER | BRACE_ML expr BRACE_MR )* ;
+lvalue      : IDENTIFIER ( '.' IDENTIFIER | '[' expr ']' )* ;
 declExpr    : declAtom ;
 controlExpr : controlAtom ;

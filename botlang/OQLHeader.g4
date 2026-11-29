@@ -36,6 +36,7 @@ qualifiedName : IDENTIFIER ( '.' IDENTIFIER )* ;		// 可点分：qq.send
 typeRef : IDENTIFIER ( '.' IDENTIFIER )* ;			// 可点分：qq.Message
 
 // —— 词法 ——
+// 标点不做具名 token，parser 里直接写 '(', ')', '@', '->' 等符号即可（combined grammar 会生成隐式 token）。
 // 命名空间必须独占一行（或后接 ;），这样它不会和别的东西混在一起
 NS : '#' [A-Za-z_] [A-Za-z_0-9]* ( '.' [A-Za-z_0-9]+ )* ( '\r'? '\n' | ';' | EOF ) ;
 
@@ -44,14 +45,6 @@ LINE_COMMENT  : '//' ~[\r\n]* -> channel(HIDDEN) ;
 BLOCK_COMMENT : '/*' .*? '*/' -> channel(HIDDEN) ;
 DOC_COMMENT   : '\'\'\'' .*? '\'\'\'' -> channel(HIDDEN) ;
 
-AT       : '@' ;
-ARROW    : '->' ;
-LPAREN   : '(' ;
-RPAREN   : ')' ;
-COMMA    : ',' ;
-COLON    : ':' ;
-SEMI     : ';' ;
-DOT      : '.' ;
 
 IDENTIFIER : [_\p{Letter}]+ [\p{Letter}_0-9]* ;
 WS         : [ \t\r\n]+ -> skip ;
