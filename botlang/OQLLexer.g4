@@ -1,6 +1,6 @@
 lexer grammar OQLLexer;
 options { language = TypeScript; }
-import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLExportLexer, OQLIdentifierLexer;
+import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLIdentifierLexer;
 
 BRACE_SL  : '(' ;
 BRACE_SR  : ')' ;
