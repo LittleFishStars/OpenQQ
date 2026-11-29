@@ -32,11 +32,16 @@
 | 文件 | 作用 |
 | --- | --- |
 | `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / expr / exportExpression 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
-| `OQLLexer.g4` | 主语言的**组合 lexer**：标点、字符串、字面量词、三种注释、空白、文档注释的 `DOC_MODE`；数字/运算符/关键字/标识符靠 import 合入（import 顺序即优先级） |
+| `OQLLexer.g4` | 主语言的**组合 lexer**：只负责装配，全部规则都在下面 9 个分片里（import 顺序即优先级） |
+| `OQLPunctLexer.g4` | 标点：`() [] {} ; , : $ ? @ .` |
+| `OQLStringLexer.g4` | 字符串：单/双/反引号 + 转义；未闭合的吃到一个 EOF 为止的独立 token |
 | `OQLNumberLexer.g4` | 数字：二/八/十六进制、小数、科学计数（`e` / `p` 指数） |
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减、赋值与复合赋值 |
+| `OQLCommentLexer.g4` | 三种注释 + 文档注释的 `DOC_MODE` 与全部 `DOC_*` token（lexical mode 只能在 lexer grammar 里，所以整组放在这里） |
+| `OQLLiteralLexer.g4` | 字面量词：`BOOLEAN`（`true`/`false`）、`NULL` |
 | `OQLKeywordLexer.g4` | 关键字（22 个） |
 | `OQLIdentifierLexer.g4` | `IDENTIFIER`，排在 import 列表**最后**，保证关键字优先 |
+| `OQLSpaceLexer.g4` | 空白（换行不是分隔符，全部丢弃） |
 | `OQLHeader.g4` | **头文件是另一门独立的小语言**：combined grammar，自带词法与 parser，入口 `header()`；注释是 `//` `/* */` `''' '''`，`#` 只用于命名空间；与主语言零 import，只有主语言的 `include` 语句指向它 |
 
 `.antlr/` 是 IDE 的 ANTLR 插件在 `.g4` 内容变化时自动重建的产物目录（实验确认：改内容必重建，仅 `touch` 不会），
@@ -333,8 +338,8 @@ lexer 规则按定义顺序匹配，`true` 永远先被 `TRUE` 吃掉，`BOOLEAN
 - 本机有 `java`（OpenJDK 27）与 `node` v26、`python3`；`antlr4` 命令未安装。
 - 验证语法最省事的办法（本次用的流程，jar 用完即删）。**注意是两步生成，先 lexer 后 parser**：
   1. `curl -sSLO https://repo1.maven.org/maven2/org/antlr/antlr4/4.13.2/antlr4-4.13.2-complete.jar`
-  2. 两个文件里现为 `language = TypeScript`，要跑 Java 测试就先复制一份把 `TypeScript` 改成 `Java`
-     （`OQLLexer.g4` 的 `options { language = ... }` 与 `OQLCore.g4` 的 `tokenVocab` 那行都要改）
+  2. `OQLCore.g4` / `OQLHeader.g4` 里写着 `language = TypeScript`，要跑 Java 测试就先复制一份改成 `Java`；
+     `OQLLexer.g4` 目前**没有** language 选项（用默认 target），要生成 TypeScript 词法就加 `-Dlanguage=TypeScript`
   3. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLLexer.g4`（产出 `OQLLexer.java` 与 `OQLLexer.tokens`）
   4. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLCore.g4`（靠上一步的 `.tokens` 解析 tokenVocab）
   5. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLHeader.g4`（独立语言，自己生成 `OQLHeader(Lexer|Parser).java`）
