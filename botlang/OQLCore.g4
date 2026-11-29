@@ -1,10 +1,9 @@
 grammar OQLCore;
-import OQLLexer;
+import OQLLexer, OQLExport;
 options { language = TypeScript; }
 
 program : statement* expr? EOF ;
 endStatement : ';' ;
-exportStatement : '@' EXPORT_KEY tuple endStatement ;
 statement : expr endStatement ;
 varList : IDENTIFIER (',' IDENTIFIER)* ;
 
@@ -59,6 +58,7 @@ expr
 	| continueExpression    # ContinueExpr
 	| ifelseExpression      # IfElseExpr
 	| callExpression        # CallExpr
+	| exportExpression      # ExportExpr
 	// 字面量
 	| IDENTIFIER                # IdentifierExpr
 	| BOOLEAN          			# BoolExpr

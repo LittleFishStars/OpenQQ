@@ -12,7 +12,8 @@
 3. 新增 `for`（三段式）与 `foreach`（`in` 迭代）两种循环；
 4. 修掉「关键字被 `IDENTIFIER` 吃掉」的既有缺陷（做法见下文「已修复的问题」）；
 5. 四种循环（`while` / `do-while` / `for` / `foreach`）都支持 Python 风格的 `else` 分支；
-6. 新增 `break` / `continue`，循环 `else` 的「被 break 跳过」语义至此才成立。
+6. 新增 `break` / `continue`，循环 `else` 的「被 break 跳过」语义至此才成立；
+7. 新增对外接口子系统（21 个 `@xxx(...)` 导出调用），单独放在 `OQLExport.g4` + `OQLExportLexer.g4`。
 
 其余语言设计尚未改动。
 
@@ -26,6 +27,8 @@
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减 |
 | `OQLKeywordLexer.g4` | 关键字：`let` `fun` `return` `class` `if` `else` `do` `while` `for` `foreach` `in` `break` `continue` `goto` |
 | `OQLIdentifierLexer.g4` | `IDENTIFIER`，单独成文件只为排在关键字**之后**导入，保证关键字优先（原因见「已修复的问题」） |
+| `OQLExport.g4` | 对外接口（parser grammar）：21 条 `@xxx(...)` 规则，参数个数在语法层钉死 |
+| `OQLExportLexer.g4` | 对外接口的名字 token（`print` `send` `ai` `memory` …） |
 
 `.antlr/` 是 IDE 的 ANTLR 插件在 `.g4` 内容变化时自动重建的产物目录（实验确认：改内容必重建，仅 `touch` 不会），
 已加入 `.gitignore`，不入库；如需彻底不再生成，要在插件设置里关掉自动生成或把输出目录指到 `build/`。
@@ -55,6 +58,41 @@ foreach x in [1, 2, 3] { x; } else { 0; };
 - `else` 的语义与 Python 一致：**循环被 `break` 提前结束就跳过 `else`**，正常跑完才执行 `else`；`continue` 不改变这一点。
 - `do-while` 的 `else` 写在 `while` 条件**之后**：`do { ... } while cond else { ... };`。
 
+## 对外接口（`@` 导出）
+
+所有与宿主/外界打交道的调用都写成 `@名字(参数...)`，规则在 `OQLExport.g4`，名字 token 在 `OQLExportLexer.g4`。
+它们是**表达式**，所以既当语句（`@reply("hi");`）也能取值（`let t = @ai("hi");`）。
+
+| 写法 | 参数个数 | 作用 |
+| --- | --- | --- |
+| `@print(a, ...)` | 0+ | 输出到控制台/运行日志，返回拼接后的文本 |
+| `@log(级别, 内容)` | 2 | 运行日志，级别 `'debug'` `'info'` `'warn'` `'error'` |
+| `@reply(内容[, @发送者[, 引用]])` | 1–3 | 回复当前消息，自动定位当前会话 |
+| `@send(范围, 号码, 内容)` | 3 | 主动发送，范围 `'private'` / `'group'` |
+| `@media(类型, 来源)` | 2 | 类型 `'image'` `'voice'` `'video'` `'file'`，来源可为路径/URL/base64 |
+| `@face(编号)` | 1 | QQ 表情 |
+| `@poke(范围, 号码)` | 2 | 戳一戳 |
+| `@recall(消息ID)` | 1 | 撤回消息 |
+| `@mute(群号, 号码, 秒数)` | 3 | 禁言，秒数 `0` = 解除 |
+| `@kick(群号, 号码)` | 2 | 踢出群 |
+| `@action(动作名, 参数)` | 2 | 兜底到任意 OneBot 动作（对应 90+ 动作清单） |
+| `@ai(提示[, 记住对话[, 系统提示]])` | 1–3 | 询问 AI，返回文本 |
+| `@ai_reply(提示[, 记住对话[, 引用]])` | 1–3 | 让 AI 生成回复并直接发出 |
+| `@memory(范围, 键)` | 2 | 读记忆，范围 `'chat'`（当前会话）/ `'bot'`（整个 Bot） |
+| `@remember(范围, 键, 值)` | 3 | 写记忆 |
+| `@forget(范围, 键)` | 2 | 删除一条记忆 |
+| `@clear_memory(范围)` | 1 | 清空该范围的全部记忆 |
+| `@event(字段)` | 1 | 当前事件字段：`'text'` `'sender_id'` `'sender_name'` `'group_id'` `'self_id'` `'message_id'` `'args'` |
+| `@flag(特征)` | 1 | 当前消息特征：`'group'` `'private'` `'mentioned'` `'image'`，返回布尔 |
+| `@time(部分)` | 1 | `'hour'` `'minute'` `'weekday'` `'date'` `'clock'` |
+| `@stop()` | 0 | 停止本次运行 |
+
+约定：
+
+- 参数个数在**语法层**校验，写少了/写多了是解析错误；参数类型与取值范围（`'group'` 之类字面量）留给运行期。
+- 名字是**独立 token**，所以这些词不能再当变量名（`let print = 1;` 会解析失败）。换来的是写错接口名在解析期就报错。
+- 加接口 = 两处：`OQLExportLexer.g4` 加一行名字，`OQLExport.g4` 加一条带参数个数的规则（再在运行期实现）。
+
 ## 已实测通过的样例
 
 以上全部用 ANTLR 4.13.2 生成 Java 目标、`javac` 编译、`TestRig OQLCore program -tree` 实跑验证：
@@ -74,6 +112,11 @@ for let i = 0; i < 3; i++ { i; } else { 0; };
 foreach x in [1, 2] { x; } else { 0; };
 foreach x in [1, 2] { if x > 1 { break; }; } else { 0; };
 foreach x in [1, 2] { if x < 2 { continue; }; };
+let text = @event('text');
+if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
+@remember('chat', 'last', text);
+@print('debug', @memory('chat', 'last'));
+@stop();
 ```
 
 反例（应当解析失败）：`1⏎2`（换行不再分隔语句）、`for i in x { }`（for 必须三段分号）、
@@ -99,6 +142,8 @@ foreach x in [1, 2] { if x < 2 { continue; }; };
 - 代码块用 `{}`，列表 `[]`，元组/调用/分组统一用 `()`；`class` 继承用 `: expr, expr { }`。
 - `expr [ slice ]` 做下标与切片，`expr . name (args)` 做方法调用。
 - `fun` 是匿名函数：`let f = fun (x) { ... };`，没有 `fun 名字(...)` 的形式。
+- `@xxx(...)` 导出是**表达式**（`# ExportExpr`），不再是单独的语句规则：这样 `let t = @ai(...)` 才写得出来，
+  而 `@print(...);` 这种语句形态由「表达式 + `;`」自动覆盖，不必再有一条只在语句位置生效的规则。
 - 四条循环规则都带 `( KEY_ELSE block )?`；`else` 只认紧随其后的一对 `{}`，不像 `if` 那样可以接 `else if`。
 - `break` / `continue` 也是**表达式**（`breakExpression` / `continueExpression`），所以既能写成语句 `break;`，
   也能出现在任何表达式位置；它们作用于最内层循环，出现在循环之外是**语义错误**，语法层不拦（留给解释器检查）。
@@ -124,6 +169,13 @@ import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLIdentifierLexer;
 
 实测 token 流：`for foreach in let` → `'for'` `'foreach'` `'in'` `'let'`，全部是关键字；
 `let a = 1;`、`if ... else ...`、`while ...`、`fun (x) {...}` 均能正常解析。
+
+## 已修复的问题：布尔字面量永远匹配不到
+
+原状：`OQLLexer.g4` 写的是 `TRUE : 'true' ; FALSE : 'false' ; BOOLEAN : TRUE | FALSE ;`，而 parser 引用的是 `BOOLEAN`。
+lexer 规则按定义顺序匹配，`true` 永远先被 `TRUE` 吃掉，`BOOLEAN` 根本产不出来，
+于是 `let b = true;`、`@print(true)` 都报 `no viable alternative`。修法：布尔只留一个 token ——
+`BOOLEAN : 'true' | 'false' ;`，删掉 `TRUE` / `FALSE`。
 
 ## 工具链与自测方法
 

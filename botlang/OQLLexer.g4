@@ -1,5 +1,5 @@
 lexer grammar OQLLexer;
-import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLIdentifierLexer;
+import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLExportLexer, OQLIdentifierLexer;
 
 BRACE_SL  : '(' ;
 BRACE_SR  : ')' ;
@@ -15,8 +15,8 @@ STRING
 	| '`' ( ESCAPE | ~[`] )*? '`' 
 	;
 
-TRUE    : 'true' ;
-FALSE   : 'false' ;
-BOOLEAN : TRUE | FALSE ;
+// 布尔字面量定义成单个 token（原来写成 BOOLEAN : TRUE | FALSE，但 TRUE/FALSE 先匹配，
+// BOOLEAN 永远产生不出来，parser 里的 BOOLEAN 就永远匹配不到）
+BOOLEAN : 'true' | 'false' ;
 
 WS : [ \t\r\n]+ -> channel(HIDDEN) ;
