@@ -30,6 +30,10 @@
 14. 枚举与结构体都是**匿名值**，用 `let` 绑定：`let Color = enum { Red, Green = 3 };`、
    `let Point = struct { x: int; y: int; };`，字面量 `Point[ x -> 1, y -> 2 ]`；
    `var` 规则支持 `名字: 类型`，所以 `let a: int = 1;` 也成立；
+16. `throw <expr>`：抛错，值即错误对象，由 `catch (e)` 绑定；
+17. 调用支持**命名实参**（`f(a: 1)`）与**不定长形参**（`fun (...rest)`）；
+18. 解构：`let a, b = $[1, 2];` 按位置把列表/元组展开到多个名字；
+19. 触发器：`when @名字(形参) { ... }`，外部触发时执行该 block。
 15. `expr` 只保留**运算与赋值**，其余原子表达式拆到 `atomExpr`（再分 `declAtom` / `controlAtom` / `dataAtom`）；
    所有原子都有值、都能参与运算。另有**形状分类**规则 `literal` / `typeRef` / `lvalue`，用于枚举值、类型位置、赋值左侧。
 
@@ -120,6 +124,16 @@ let p = (k: 1);                       # 键值对类型
 
 `a[0]`、`a[1:2]` 仍是下标与切片（没有 `$`）。
 
+## 解构
+
+左边写多个名字、右边给一个列表/元组时，按位置展开（语法上就是 `let varList = expr`）：
+
+```
+let a, b = $[1, 2];        # a = 1, b = 2
+let x, y, z = $[1, 2];     # 数量不匹配由实现层报错
+const p, q = f();          # 右边是元组时同理
+```
+
 ## 表达式与形状分类
 
 `expr` 里只放**运算与赋值**（约 17 条），其它原子表达式拆到下面三层；所有原子都有值，都能参与运算：
@@ -152,6 +166,37 @@ if let x = 1 { 1; };                     # 条件里放声明（语法合法，�
 | `controlExpr` | `if` / `while` / `do-while` / `for` / `foreach` / `switch` / `try` / `return` / `break` / `continue` | 同上 |
 
 所以唯一的硬限制是：**赋值左边必须是 `lvalue`**（`1 = 2` 报错），以及枚举值只收字面量。
+
+## 函数与调用
+
+```antlr
+arg     : '...' var | var ('=' expr)? ;                    // 形参
+callArg : ( IDENTIFIER ':' )? expr ;                       // 实参：位置 或 名字: 值
+```
+
+```
+let add = fun (a: int, b: int = 0, ...rest) { a + b; };    # 名字[: 类型][= 默认值]，...rest 收剩余
+add(1, 2);                  # 位置实参
+add(1, b: 5);               # 命名实参，可与位置实参混用（位置在前）
+add(1, 2, 3, 4);            # 多出来的进 rest
+@qq.send(text: 'hi', g: 1); # @导出 调用同样支持命名实参
+```
+
+- `...rest` 必须放在形参表最后；绑定的值是实现层的元组/列表
+- 重复的参数名、未知的参数名、位置参数出现在命名参数之后，都由实现层报错
+- 语法上允许 `f(1, b: 2)` 这种混用；语义上按名字绑定
+
+## 触发器 `when`
+
+```
+when @message(from, text) { @reply(text); };    # 收到消息：from/text 由外部传入
+when @ping { @reply('pong'); };                 # 不关心参数时可省括号
+when @qq.message(from, text) { ... };           # 名字可以点分
+```
+
+- `when` 后是 `@名字`（可点分），括号里是形参名（可带类型，可省略）
+- 外部调用这个名字时执行后面的 block，实参按位置绑定到形参
+- 同一个名字注册多个处理块的行为（覆盖还是叠加）留给实现层
 
 ## 枚举与结构体
 
@@ -201,7 +246,15 @@ let d = rf"raw ${x}";
   `include` / `import` 的路径只接受普通字符串
 - 未闭合的字符串吃到一个 EOF 为止的 `STRING_UNCLOSED` token，语法层因此只报一个干净错误
 
-## try / switch / import
+## try / switch / import / throw
+
+```
+try {
+    if bad { throw $['boom', 500]; };          # throw 的值就是错误对象
+} catch (e) {
+    @print(e);                                  # e 绑定到被抛出的值
+} finally { ... };
+```
 
 条件取值就用 `if`/`else`——它本身就是有值的表达式，所以不再需要三元运算符：
 
@@ -382,6 +435,10 @@ foreach x in $[1, 2] { if x < 2 { continue; }; };
 let total = 0;
 foreach x in $[1, 2] { total += x; };
 let d = ${a: 1, b: 2};
+let a2, b2 = $[1, 2];
+let adder = fun (x: int, y: int = 0, ...rest) { x + y; };
+let s0 = adder(1, y: 2);
+when @message(from, text) { @reply(text); };
 let Color = enum { Red, Green = 3 };
 let Point = struct { x: int; y: int; };
 let pt = Point[ x -> 1, y -> 2 ];

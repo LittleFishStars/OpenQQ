@@ -13,16 +13,16 @@ jumpLabel : '<' ( IDENTIFIER | NUMBER ) '>' ;	// 跳转目标：<名字> 或 <�
 
 block : '{' statement* expr? '}' ;			// 程序段：自带作用域，末尾裸表达式是它的值
 list : '$' '[' (expr ',')* expr? ']' ;		// 列表 $[a, b, c]
-pair : lvalue ':' expr ;						// 字典里的一项（键: 值）
+pair : expr ':' expr ;						// 字典里的一项（键: 值）
 dict : '$' '{' (pair ',')* pair? '}' ;		// 字典 ${k: v, ...}
 tuple : '$' '(' (expr ',')* expr? ')' ;		// 元组 $(a)、$(a, b, c)，含一元组
 paren : '(' expr ')' ;						// 括号分组 (x)
 slice : expr (':' expr)? (':' expr)? ;
 
-arg : var ('=' expr)? ;	
+arg : '...' var | var ('=' expr)? ;		// ...rest 不定长形参；否则 名字[: 类型][= 默认值]
 argList : '(' (arg ',')* arg? ')' ;
 
-enumItem : IDENTIFIER ( '=' literal )? ;
+enumItem : IDENTIFIER ( '=' expr )? ;
 enumExpression : KEY_ENUM '{' (enumItem ',')* enumItem? '}' ;
 
 structExpression : KEY_STRUCT '{' ( var endStatement )* '}' ;
@@ -55,14 +55,19 @@ switchClause
 	: KEY_CASE expr COLON statement*
 	| KEY_DEFAULT COLON statement*
 	;
-callArgs : '(' ( expr ',' )* expr? ')' ;			// 调用实参：0..n 个表达式
+callArg : ( IDENTIFIER ':' )? expr ;		// 位置实参，或 名字: 值 命名实参
+callArgs : '(' ( callArg ',' )* callArg? ')' ;	// 调用实参：0..n 个
+
+throwExpression : KEY_THROW expr ;			// 抛错，值就是错误对象
+// 触发器：外部调用 @名字 时执行后面的 block；括号里是形参名（可带类型）
+triggerExpression : KEY_WHEN '@' exportName ( '(' ( varList )? ')' )? block ;
 callExpression : IDENTIFIER callArgs ;			// 函数调用表达式
 
 importExpression : KEY_IMPORT STRING ;	// 导入并返回被导入程序末尾表达式的值
 
 // 对外接口
 exportExpression
-	: '@' exportName ( '(' ( expr ( ',' expr )* )? ')' )?		// @名字 或 @名字(参数...)
+	: '@' exportName callArgs?		// @名字 或 @名字(参数...)，实参同样支持 名字: 值
 	;
 exportName : IDENTIFIER ( '.' IDENTIFIER )*	;
 
@@ -116,6 +121,8 @@ declAtom
 
 controlAtom
 	: ifelseExpression      # IfElseExpr
+	| throwExpression       # ThrowExpr
+	| triggerExpression     # TriggerExpr
 	| tryExpression         # TryExpr
 	| switchExpression      # SwitchExpr
 	| whileExpression       # WhileExpr
@@ -149,5 +156,3 @@ dataAtom
 literal     : ( '+' | '-' )? NUMBER | STRING | RAW_STRING | FORMAT_STRING | RAW_FORMAT_STRING | BOOLEAN | NULL ;
 typeRef     : IDENTIFIER ( '.' IDENTIFIER )* ;
 lvalue      : IDENTIFIER ( '.' IDENTIFIER | '[' expr ']' )* ;
-declExpr    : declAtom ;
-controlExpr : controlAtom ;

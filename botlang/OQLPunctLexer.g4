@@ -16,3 +16,4 @@ DOLLAR   : '$' ;
 AT       : '@' ;
 DOT      : '.' ;
 ARROW    : '->' ;
+ELLIPSIS : '...' ;

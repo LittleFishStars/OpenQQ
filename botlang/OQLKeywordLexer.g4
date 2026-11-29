@@ -24,6 +24,8 @@ KEY_IMPORT  : 'import' ;
 KEY_INCLUDE : 'include' ;
 KEY_ENUM    : 'enum' ;
 KEY_STRUCT  : 'struct' ;
+KEY_THROW   : 'throw' ;
+KEY_WHEN    : 'when' ;
 
 
 IDENTIFIER : [_\p{Letter}]+ [\p{Letter}_0-9]* ;
