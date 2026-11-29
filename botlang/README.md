@@ -5,8 +5,8 @@
 
 ## 现状
 
-语法**内容仍是参考语法的原样拷贝**，只做了两件事：把 `TIE` 前缀统一改名成 `OQL`（文件名、`grammar` 声明、
-`import` 全部同步），以及按仓库 `.gitattributes` 统一成 LF。语言本身还没有设计改动，等待具体指示。
+语法内容源于参考语法，已改动三处：把 `TIE` 前缀统一改名成 `OQL`（文件名、`grammar` 声明、`import` 全部同步）；
+按仓库 `.gitattributes` 统一成 LF；**移除 `NEWLINE`，换行不再是语句分隔符**。其余设计尚未改动。
 
 来源：`/home/ylxc/Projects/study/ANTLR/TIE/Antlr`（TIE 语言的 ANTLR 语法，`cp -a` 拷贝）。
 
@@ -35,14 +35,24 @@
 
 ## 已观察到的语法特征（改之前先记下来）
 
-- **换行有意义**：`NEWLINE` 是独立 token，`WS` 里又包含换行但走 HIDDEN 通道——两者并存，靠 lexer 的最长匹配
-  决定换行进哪个 token，实际是「换行既当分隔符又可能被吞」的模糊点，正式设计时要二选一。
+- **换行不是分隔符**：`NEWLINE` token 已删除，`\r` `\n` 并入 `WS` 的隐藏通道；语句之间只能靠 `;` 分隔，
+  `endStatement` 因此简化成 `';'`（原为 `';'? NEWLINE | ';'`），`program` / `block` / `list` / `tuple` / `paren` /
+  `varList` / `let` / `class` 里所有的 `NEWLINE*?` 引用也一并删了。
 - **表达式式语言**：`let` / `fun` / `class` / `if` / `while` / `return` 全部是 expr 的候选（Python 味），
   语句只是 `expr endStatement`。
 - 代码块用 `{}`，列表 `[]`，元组/调用/分组统一用 `()`；`class` 继承用 `: expr, expr { }`。
 - `expr [ slice ]` 做下标与切片，`expr . name (args)` 做方法调用。
 - 空值/类型系统/异常/Bot 相关宿主 API 目前**都不存在**，这是 OQL 要补的部分。
-- `OQLCore.g4` 里仍留着参考工程的 `options { language = CSharp; }`——面向 Node 运行时的话这个 target 需要换。
+- `OQLCore.g4` 的 target 现为 `options { language = TypeScript; }`（配合 OpenQQ 的 Node 运行时）；要生成别的目标
+  就改这一行，命令行 `-Dlanguage=` 会被它覆盖。
+
+## 已知问题
+
+- **关键字会被 `IDENTIFIER` 吃掉**（实测：`let a = 1;` 里 `let` 的 token 其实是 `IDENTIFIER`，`let` 语句直接解析失败）。
+  根因是 ANTLR 的 import 合并顺序：`OQLLexer` 自有的 `IDENTIFIER` 排在 `import` 进来的 `KEY_*` 之前，等长匹配时
+  先定义者胜。可用 `java -jar antlr-4.13.2-complete.jar` 生成的 Java 目标 + `TestRig OQLCore program -tokens` 复现。
+  修法二选一：① 把 `IDENTIFIER` 挪进单独的 lexer，并把它放到 `import` 列表最后（关键字优先）；② 把关键字规则直接
+  写在 `OQLLexer.g4` 的 `IDENTIFIER` 之前，然后删掉 `OQLKeywordLexer.g4`。待定，未动。
 
 ## 工具链
 

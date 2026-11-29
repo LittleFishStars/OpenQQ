@@ -1,21 +1,21 @@
 grammar OQLCore;
 import OQLLexer;
-options { language = CSharp; }
+options { language = TypeScript; }
 
-program : ( NEWLINE* statement* expr? ) EOF ;
-endStatement : ';'? NEWLINE | ';' ;
+program : statement* expr? EOF ;
+endStatement : ';' ;
 statement : expr endStatement ;
-varList : IDENTIFIER (',' NEWLINE* IDENTIFIER)* ;
+varList : IDENTIFIER (',' IDENTIFIER)* ;
 
-block : NEWLINE* BRACE_LL NEWLINE* statement* NEWLINE* BRACE_LR NEWLINE* ;
-list : BRACE_ML NEWLINE* expr (',' NEWLINE* expr)* NEWLINE* BRACE_MR ;
-tuple : BRACE_SL NEWLINE* expr (',' NEWLINE* expr)* NEWLINE* BRACE_SR ;
-paren : BRACE_SL NEWLINE* expr NEWLINE* BRACE_SR ;
+block : BRACE_LL statement* BRACE_LR ;
+list : BRACE_ML expr (',' expr)* BRACE_MR ;
+tuple : BRACE_SL expr (',' expr)* BRACE_SR ;
+paren : BRACE_SL expr BRACE_SR ;
 slice : expr (':' expr)? (':' expr)? ;
 
-letExpression : KEY_LET varList '=' expr (',' NEWLINE? expr)* ;
+letExpression : KEY_LET varList '=' expr (',' expr)* ;
 funcExpression : KEY_FUN tuple block ;
-classExpression : KEY_CLASS tuple (':' NEWLINE? expr (',' NEWLINE? expr)*)? block ;
+classExpression : KEY_CLASS tuple (':' expr (',' expr)*)? block ;
 returnExpression : KEY_RETURN expr ;
 whileExpression : KEY_WHILE expr block ;
 dowhileExpression : KEY_DO block KEY_WHILE expr ;
