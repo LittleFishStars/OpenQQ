@@ -10,7 +10,8 @@
 1. `TIE` 前缀统一改名成 `OQL`（文件名、`grammar` 声明、`import` 全部同步），按仓库 `.gitattributes` 统一成 LF；
 2. 删除 `NEWLINE` token，**换行不再是语句分隔符**，语句只靠 `;` 分隔；
 3. 新增 `for`（三段式）与 `foreach`（`in` 迭代）两种循环；
-4. 修掉「关键字被 `IDENTIFIER` 吃掉」的既有缺陷（做法见下文「已修复的问题」）。
+4. 修掉「关键字被 `IDENTIFIER` 吃掉」的既有缺陷（做法见下文「已修复的问题」）；
+5. 四种循环（`while` / `do-while` / `for` / `foreach`）都支持 Python 风格的 `else` 分支。
 
 其余语言设计尚未改动。
 
@@ -28,7 +29,7 @@
 `.antlr/` 是 IDE 的 ANTLR 插件在 `.g4` 内容变化时自动重建的产物目录（实验确认：改内容必重建，仅 `touch` 不会），
 已加入 `.gitignore`，不入库；如需彻底不再生成，要在插件设置里关掉自动生成或把输出目录指到 `build/`。
 
-## 循环语法
+## 循环语法（含 Python 风格 `else`）
 
 ```
 // for：三段式，init / cond / update 都是表达式，任一段都可省略（省略时只留两个分号）
@@ -39,12 +40,21 @@ for let i = 0; ; i++ { i; };      // 省掉条件 = 无条件（interpreter 侧�
 // foreach：变量（可多个，逗号分隔）in 可迭代值 block
 foreach x in [1, 2, 3] { x; };
 foreach k, v in m { k; };
+
+// 四种循环都能带 Python 风格的 else：循环正常跑完（没被 break 打断）时执行
+while a < 3 { a++; } else { 0; };
+do { a++; } while a < 3 else { 0; };
+for let i = 0; i < 3; i++ { i; } else { 0; };
+foreach x in [1, 2, 3] { x; } else { 0; };
 ```
 
 - 初始化段用 `let i = 0` 而不是 `i = 0`——**这门语言目前没有赋值运算符**（`OQLOperatorLexer.g4` 里只有
   `==` `!=` `++` `--`，没有裸 `=`），更新段靠 `i++` / `i--`。
-- `for` / `foreach` 和 `if` / `while` 一样是**表达式**（可作值），当语句用时后面要补 `;`，
+- `for` / `foreach` / `while` / `do-while` 和 `if` 一样是**表达式**（可作值），当语句用时后面要补 `;`，
   因为换行不再是分隔符：`foreach m in [1, 2] { if m > 1 { m; }; };`
+- `else` 的语义与 Python 一致：**只有循环被 `break` 提前结束才跳过 `else`**。而本语言目前还没有 `break` / `continue`，
+  所以 `else` 现在等价于「循环跑完必执行一次」；要让它真正有意义，下一步需要加 `break`（`continue` 可选）。
+- `do-while` 的 `else` 写在 `while` 条件**之后**：`do { ... } while cond else { ... };`。
 
 ## 已实测通过的样例
 
@@ -59,6 +69,10 @@ foreach x in [1, 2, 3] { x; };
 foreach k, v in m { k; };
 while a < 10 { a++; };
 if a < 2 { a; } else { 0; };
+while a < 3 { a++; } else { 0; };
+do { a++; } while a < 3 else { 0; };
+for let i = 0; i < 3; i++ { i; } else { 0; };
+foreach x in [1, 2] { x; } else { 0; };
 ```
 
 反例（应当解析失败）：`1⏎2`（换行不再分隔语句）、`for i in x { }`（for 必须三段分号）、
@@ -84,6 +98,9 @@ if a < 2 { a; } else { 0; };
 - 代码块用 `{}`，列表 `[]`，元组/调用/分组统一用 `()`；`class` 继承用 `: expr, expr { }`。
 - `expr [ slice ]` 做下标与切片，`expr . name (args)` 做方法调用。
 - `fun` 是匿名函数：`let f = fun (x) { ... };`，没有 `fun 名字(...)` 的形式。
+- 四条循环规则都带 `( KEY_ELSE block )?`；`else` 只认紧随其后的一对 `{}`，不像 `if` 那样可以接 `else if`。
+- 花括号让 `else` 归属明确：`if a { while b { } else { }; } else { }` 里内层 `else` 属于 `while`、外层属于 `if`，
+  ANTLR 生成时无歧义告警（已实测三种嵌套组合）。
 - 空值/类型系统/异常/Bot 宿主 API（收发消息、记忆、AI 调用）目前**都不存在**，这是 OQL 要补的部分。
 - `OQLCore.g4` 的 target 现为 `options { language = TypeScript; }`（配合 OpenQQ 的 Node 运行时）；要生成别的目标
   就改这一行，命令行 `-Dlanguage=` 会被它覆盖。

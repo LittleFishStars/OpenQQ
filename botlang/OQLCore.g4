@@ -13,15 +13,14 @@ tuple : BRACE_SL expr (',' expr)* BRACE_SR ;
 paren : BRACE_SL expr BRACE_SR ;
 slice : expr (':' expr)? (':' expr)? ;
 
-letExpression : KEY_LET varList '=' expr (',' expr)* ;
-funcExpression : KEY_FUN tuple block ;
-classExpression : KEY_CLASS tuple (':' expr (',' expr)*)? block ;
-returnExpression : KEY_RETURN expr ;
-whileExpression : KEY_WHILE expr block ;
-dowhileExpression : KEY_DO block KEY_WHILE expr ;
-// for：三段式，任一段都可省略（C 风格）；init/update 也是表达式，所以可写 `let i = 0` 或 `i++`
-forExpression : KEY_FOR expr? ';' expr? ';' expr? block ;
-foreachExpression : KEY_FOREACH varList KEY_IN expr block ;
+letExpression : KEY_LET varList '=' expr (',' expr)* ;				// 赋值表达式
+funcExpression : KEY_FUN tuple block ;								// 函数表达式
+classExpression : KEY_CLASS tuple (':' expr (',' expr)*)? block ;	// 类表达式
+returnExpression : KEY_RETURN expr ;								// 返回表达式		
+whileExpression : KEY_WHILE expr block ( KEY_ELSE block )? ;							// while 表达式
+dowhileExpression : KEY_DO block KEY_WHILE expr ( KEY_ELSE block )? ;					// do-while 表达式
+forExpression : KEY_FOR expr? ';' expr? ';' expr? block ( KEY_ELSE block )? ;			// for 表达式
+foreachExpression : KEY_FOREACH varList KEY_IN expr block ( KEY_ELSE block )? ;			// foreach 表达式
 ifelseExpression
 	: KEY_IF expr block
 	( KEY_ELSE KEY_IF expr block )*
