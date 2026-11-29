@@ -20,7 +20,10 @@
 9. 阶段一语言构造：赋值与复合赋值、`null`、`const`、可省初始化的 `let`、键值对 `$(k: v)`、列表 `$[...]`、字典 `${k: v, ...}`、元组 `$(...)`、
    `in` 运算符、三元 `? :`、`try/catch/finally`、`switch/case/default`、`import`；同时删掉了悬空的 `goto`；
 10. 语义约定落地：文档注释只认「贴语句前」、成对未闭合的构造以 EOF 兜底、程序与程序段（块）都有值、
-   `import` 变成表达式以接收被导入程序的值。
+   `import` 变成表达式以接收被导入程序的值；
+11. 头文件是**独立语言**（`OQLHeader.g4` 为 combined grammar，自带词法与 parser）：第一行 `#命名空间`，随后
+   `@名字(参数: 类型) -> 类型;` 声明外部内容；主语言只用 `include 'x.ohd';` 指向它（只允许在文件最前，可多条）。
+   两边零 import，主语言词法里不再有 `NS_DECL` / `ARROW`。
 
 其余语言设计尚未改动。
 
@@ -28,13 +31,10 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program / statement / block / expr 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
-| `OQLLexer.g4` | 独立 **lexer grammar**：括号、标点、字符串、布尔、空白、三种注释，以及文档注释的 `DOC_MODE`；关键字/标识符/数字/运算符/导出名靠 import 引入 |
-| `OQLNumberLexer.g4` | 数字：二/八/十六进制、小数、科学计数（`e` / `p` 指数） |
-| `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减 |
-| `OQLKeywordLexer.g4` | 关键字：`let` `const` `fun` `return` `class` `if` `else` `do` `while` `for` `foreach` `in` `break` `continue` `switch` `case` `default` `try` `catch` `finally` `import` |
-| `OQLIdentifierLexer.g4` | `IDENTIFIER`，单独成文件只为排在关键字**之后**导入，保证关键字优先（原因见「已修复的问题」） |
+| `OQLCore.g4` | 主语法，**parser grammar**（`tokenVocab = OQLLexer`）：program（含 `includeStatement`）/ statement / block / expr 及各优先级运算、`let` `fun` `class` `if` `while` `do-while` `for` `foreach` `break` `continue` `return` |
+| `OQLLexer.g4` | 主语言的**全部词法**都在这里：标点、字符串、数字、运算符、关键字、字面量词、三种注释、`IDENTIFIER`、空白，以及文档注释的 `DOC_MODE`（不再拆分片，顺序即优先级） |
 | `OQLExport.g4` | 对外接口（parser grammar）：`@名字(参数...)` 的唯一规则；名字运行时由外部注册，语法层不枚举 |
+| `OQLHeader.g4` | **头文件是另一门独立的小语言**：combined grammar，自带词法与 parser，入口 `header()`；与主语言零 import，只有主语言的 `include` 语句指向它 |
 
 `.antlr/` 是 IDE 的 ANTLR 插件在 `.g4` 内容变化时自动重建的产物目录（实验确认：改内容必重建，仅 `touch` 不会），
 已加入 `.gitignore`，不入库；如需彻底不再生成，要在插件设置里关掉自动生成或把输出目录指到 `build/`。
@@ -185,37 +185,47 @@ base + 2          # ← 程序的值 = 42
     于是报一个干净的语法错误，而不是一串 token recognition error；
   - 括号类 `( [ {` 仍按语法报 `mismatched input '<EOF>'`（语法层没做宽松兜底）。
 
-## 对外接口（`@` 导出）
+## 头文件（独立语言）与 `include`
 
-这门语言分**主体**与**外部**两层：
+头文件（约定后缀 `.ohd`）声明脚本会用到的**外部内容**，只声明、不执行。
+它在语法上是**另一门小语言**：自己的词法、自己的 parser、自己的入口 `header()`，与主语言零 import。
+两者唯一的联系在**主语言**这边——脚本头部的 `include 'x.ohd';`，解释器读到它再换用头文件语言的 parser 去解析。
 
-- **主体**只实现基本功能——表达式、控制流、函数、字面量、程序段/程序值，**不内置任何宿主能力**；
-- **外部**由解释器启动时拉起的**本地语言服务器**（监听回环地址）承载：外部程序连上去**注册导出表达式**
-  （名字 + 参数约定 + 处理逻辑），主体里写 `@名字(参数...)` 时，解释器把它转交给注册方，拿回结果继续算。
-
-所以语法层**只认形状、不认名字**（名字是运行时注册的，写死在 token 里外部就没法扩展）：
-
-```
-@print('hi', 1);            # 普通调用
-@now;                       # 括号可省，等价 @now()
-@qq.send('group', 'hi');    # 点分命名空间，方便外部按模块注册
-let t = @ai('提示');         # @ 是表达式，所以能当值
+```text
+#qq                          ← 第一行可见内容必须是命名空间声明（独占一行）
+### :brief 发送消息 ###
+@send(scope: str, target: str, text: str) -> bool;
+@qq.now() -> int;
+@ai(prompt: str, remember: bool) -> str;
 ```
 
-| 语法 | 规则 | 说明 |
-| --- | --- | --- |
-| `@名字` | `'@' exportName ( '(' args? ')' )?` | 括号与参数都可省 |
-| 名字 | `IDENTIFIER ('.' IDENTIFIER)*` | 点分命名空间 |
-| 参数 | 任意个 `expr` | 个数/类型/返回值由注册方在运行时校验 |
-| 位置 | `expr` 的候选（`# ExportExpr`） | 既能当语句 `@a(...);`，也能取值 `let x = @a(...);` |
+- **第一行必须是 `#命名空间`**：外部程序注册导出时声明同一个命名空间，头文件与它对齐；可点分（`#qq.send`），
+  也可写成 `#qq;`。这一行必须独占一行——后面再跟文字会被当成行注释，于是报 `missing NS_DECL`
+- 每条：`@名字(参数...) [-> 返回类型];`，名字可写全名（`@qq.send`）也可只写名字（`@send`，按命名空间补全）
+- 参数可只写名字（`@f(a, b);`），也可带类型（`a: str`）；返回类型可省
+- 类型名是自由标识符、可点分（`qq.Message`），语法层**不校验**类型体系，只把它当线索
+- 头文件语言有自己的词法：`#` 在它里面只有两种含义——**整行只有一个 `#标识符`** 是命名空间声明，
+  其余 `# ...` 都是行注释（`## ... ##` 块注释、`### ... ###` 文档注释也照常可用）；主语言那边 `#qq` 仍只是普通注释
 
-附带好处：导出名走 `IDENTIFIER` 之后，`print` `send` `time` `event` `flag` 这些词不再被占用，可以当变量名。
+脚本里用 `include` 导入，**只能放在文件最前面**，可多条，顺序即加载顺序：
 
-**尚未实现（留给实现层）**：语言服务器的协议与端口、注册/注销、调用超时、外部错误的传播、鉴权。
+```
+include 'qq.ohd';
+include 'ai.ohd';
+@qq.send('group', 'hi', 'hello');
+```
+
+三条约束：
+
+1. **位置由语法强制**：`program : includeStatement* statement* expr? EOF`，`include` 写在语句之后直接报错——
+   这样「先等连接、再执行」才有确定语义；
+2. **运行时等待**：解释器启动后，先等头文件里声明的**所有导出**都被外部程序注册并连接成功，才开始执行脚本；
+3. **给工具用**：头文件就是自动补全与静态分析的数据源（名字、参数名、arity、类型线索）；
+   `parser.header()` 是独立入口，与 `parser.program()` 并列。
 
 ## 已实测通过的样例
 
-以上全部用 ANTLR 4.13.2 生成 Java 目标、`javac` 编译、`TestRig OQLCore program -tree` 实跑验证：
+以上全部用 ANTLR 4.13.2 生成 Java 目标、`javac` 编译、自写驱动 `parser.program()` 实跑验证：
 
 ```
 ### :brief 示例程序
@@ -259,10 +269,10 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
 | --- | --- |
 | `TIECore.g4` → `grammar TIECore;` | `OQLCore.g4` → `grammar OQLCore;` |
 | `TIELexer.g4` | `OQLLexer.g4` |
-| `TIENumberLexer.g4` | `OQLNumberLexer.g4` |
-| `TIEOperatorLexer.g4` | `OQLOperatorLexer.g4` |
-| `TIEKeywordLexer.g4` | `OQLKeywordLexer.g4` |
-| （原 `OQLLexer.g4` 内的 `IDENTIFIER`） | `OQLIdentifierLexer.g4`（新增） |
+| `TIENumberLexer.g4` | 数字规则 → 现已并入 `OQLLexer.g4` |
+| `TIEOperatorLexer.g4` | 运算符规则 → 现已并入 `OQLLexer.g4` |
+| `TIEKeywordLexer.g4` | 关键字规则 → 现已并入 `OQLLexer.g4` |
+| （原 `OQLLexer.g4` 内的 `IDENTIFIER`） | 现排在 `OQLLexer.g4` 关键字之后（保证关键字优先） |
 
 ## 语法特征与约束
 
@@ -296,10 +306,13 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
 根因是 ANTLR 的 import 合并顺序——**引用方自己写的规则排在 import 进来的规则之前**，等长匹配时先定义者胜，
 而 `IDENTIFIER` 原先就写在 `OQLLexer.g4` 里，`KEY_*` 是 import 来的。
 
-修法（本次采用）：把 `IDENTIFIER` 挪进独立的 `OQLIdentifierLexer.g4`，并放到 `import` 列表**最后**：
+修法：让 `IDENTIFIER` 排在所有关键字**之后**。早期做法是把它单独成文件、放在 `import` 列表最后；
+现在词法已全部合并进 `OQLLexer.g4`，直接把它写在关键字与 `BOOLEAN`/`NULL` 之后即可：
 
 ```
-import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLIdentifierLexer;
+// ... 关键字、BOOLEAN、NULL、注释 ...
+IDENTIFIER : [_\p{Letter}]+ [\p{Letter}_0-9]* ;
+WS         : [ \t\r\n]+ -> channel(HIDDEN) ;
 ```
 
 实测 token 流：`for foreach in let` → `'for'` `'foreach'` `'in'` `'let'`，全部是关键字；
@@ -321,10 +334,17 @@ lexer 规则按定义顺序匹配，`true` 永远先被 `TRUE` 吃掉，`BOOLEAN
      （`OQLLexer.g4` 的 `options { language = ... }` 与 `OQLCore.g4` 的 `tokenVocab` 那行都要改）
   3. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLLexer.g4`（产出 `OQLLexer.java` 与 `OQLLexer.tokens`）
   4. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLCore.g4`（靠上一步的 `.tokens` 解析 tokenVocab）
-  5. `javac -cp antlr4-4.13.2-complete.jar -d gen gen/*.java`
-  6. 自定义驱动（`TestRig` 不再适用：它按 `<Grammar>Lexer` 找词法类，而这套里词法类叫 `OQLLexer`）：
-     `OQLLexer lexer = new OQLLexer(CharStreams.fromString(src));`
-     `OQLCore parser = new OQLCore(new CommonTokenStream(lexer));`
-     然后 `parser.program()` 拿树，`Trees.toStringTree(tree, parser)` 打印。
+  5. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLHeader.g4`（独立语言，自己生成 `OQLHeader(Lexer|Parser).java`）
+  6. `javac -cp antlr4-4.13.2-complete.jar -d gen gen/*.java`
+  7. 自定义驱动（`TestRig` 不适用：主语言的词法类叫 `OQLLexer` 而不是 `OQLCoreLexer`）。两套 parser 分开用：
+     ```
+     // 脚本
+     OQLCore  parser = new OQLCore(new CommonTokenStream(new OQLLexer(CharStreams.fromString(src))));
+     ParseTree t = parser.program();
+     // 头文件
+     OQLHeaderParser hp = new OQLHeaderParser(new CommonTokenStream(new OQLHeaderLexer(CharStreams.fromString(src))));
+     ParseTree h = hp.header();
+     ```
+     打印用 `Trees.toStringTree(tree, parser)`。
 - 若最终面向 Node 运行时，`antlr4`（JS target，运行时包名 `antlr4`）/ `antlr4ng` 都能直接生成 JS/TS parser，
   与 OpenQQ 的 `node >= 22` 要求匹配。

@@ -2,7 +2,8 @@ parser grammar OQLCore;
 options { language = TypeScript; tokenVocab = OQLLexer; }
 import OQLExport;
 
-program : statement* expr? EOF ;		// 末尾裸表达式是本程序的值，import 它就是其返回值
+program : includeStatement* statement* expr? EOF ;	// include 必须在最前面；末尾裸表达式是本程序的值
+includeStatement : KEY_INCLUDE STRING endStatement ;	// 引入头文件（头文件由另一门语言解析）
 endStatement : ';' ;
 statement : expr endStatement ;	// 文档注释在隐藏通道，不参与语法；归属由 AST 构建器决定
 varList : IDENTIFIER (',' IDENTIFIER)* ;
