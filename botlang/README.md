@@ -30,8 +30,8 @@
 14. 枚举与结构体都是**匿名值**，用 `let` 绑定：`let Color = enum { Red, Green = 3 };`、
    `let Point = struct { x: int; y: int; };`，字面量 `Point[ x = 1, y = 2 ]`；
    `var` 规则支持 `名字: 类型`，所以 `let a: int = 1;` 也成立；
-15. 语法上只有一层 `expr`（所有语句形状都有值、都能参与运算）；另有**形状分类**规则
-   `literal` / `typeRef` / `lvalue` / `declExpr` / `controlExpr`，用于枚举值、类型位置、赋值左侧等受限处。
+15. `expr` 只保留**运算与赋值**，其余原子表达式拆到 `atomExpr`（再分 `declAtom` / `controlAtom` / `dataAtom`）；
+   所有原子都有值、都能参与运算。另有**形状分类**规则 `literal` / `typeRef` / `lvalue`，用于枚举值、类型位置、赋值左侧。
 
 其余语言设计尚未改动。
 
@@ -122,8 +122,17 @@ let p = (k: 1);                       # 键值对类型
 
 ## 表达式与形状分类
 
-**语法上只有一层 `expr`**：所有"语句形状"的东西（`if` / `while` / `for` / `try` / `switch` / `let` …）都是表达式的候选，
-都有值，所以都能参与运算：
+`expr` 里只放**运算与赋值**（约 17 条），其它原子表达式拆到下面三层；所有原子都有值，都能参与运算：
+
+```antlr
+expr      : 成员/下标 · 一元 · 二元(算术/位/比较/逻辑/三元) · in · 赋值 · atomExpr ;
+atomExpr  : declAtom | controlAtom | dataAtom ;
+declAtom  : let / const / fun / class / enum / struct ;
+controlAtom : if / try / switch / while / do-while / for / foreach / return / break / continue ;
+dataAtom  : 标识符 / 调用 / 结构体字面量 / import / @导出 / 数字 / 字符串 / 布尔 / null / 块 / 列表 / 字典 / 键值对 / 元组 / 括号 ;
+```
+
+效果：
 
 ```
 let v = 1 + if a { 2; } else { 3; };      # 控制流的返回值参与加法

@@ -45,9 +45,11 @@ ifelseExpression
 	( KEY_ELSE KEY_IF expr block )*
 	( KEY_ELSE block )?
 	;
-tryExpression : KEY_TRY block catchClause* finallyClause? ;
-catchClause   : KEY_CATCH ( BRACE_SL IDENTIFIER BRACE_SR )? block ;
-finallyClause : KEY_FINALLY block ;
+tryExpression 
+	: KEY_TRY block 
+	( KEY_CATCH ( BRACE_SL IDENTIFIER BRACE_SR )? block )* 
+	( KEY_FINALLY block )? 
+	;
 switchExpression : KEY_SWITCH expr BRACE_LL switchClause* BRACE_LR ;
 switchClause
 	: KEY_CASE expr COLON statement*
@@ -63,32 +65,13 @@ exportExpression
 	;
 exportName : IDENTIFIER ( '.' IDENTIFIER )*	;
 
-// ══════════ 表达式分类 ══════════
-// 语法位置要接受哪些表达式，用下面这些规则表达；需要放宽的位置直接用 expr。
-//
-//   literal      仅标量字面量
-//   typeRef      类型名，可点分（int、qq.Message）
-//   lvalue       可写目标（赋值左侧）：标识符 + 成员/下标链
-//   primaryExpr  原子：标识符、调用、各字面量、容器、块、括号、@导出、import、结构体字面量
-//   valueExpr    纯计算 = primaryExpr + 全部运算符（不含声明与控制流）
-//   declExpr     声明：let / const / fun / class / enum / struct
-//   controlExpr  控制流：if / while / do-while / for / foreach / switch / try / return / break / continue
-//   expr         = valueExpr | declExpr | controlExpr（任何位置都能用）
-//
-// 括号 (expr) 里可以放任意表达式，是分类的逃生口。
 
 // —— 表达式 ——
-// 所有表达式都有值（包括 if/while/for/try/switch/let/... 这些"语句"形状的东西），
-// 所以运算符两侧、条件、return、结构体字段值…一律用 expr，谁都能参与运算：
-//     1 + if a { 2 }        ✅      let v = while ... 的返回值
-//     条件里也能放任意表达式：if let x = 1 { } 在语法上是合法的（语义由实现层定）。
-//
-// 少数位置只接受特定"形状"，用下面这些分类规则表达：
-//     literal   标量字面量（枚举值）
-//     typeRef   类型名（声明/函数返回/类继承）
-//     lvalue    可写目标（赋值左侧）
-//     declExpr  声明类（供文档与工具识别，做 for 初始化段等用）
-//     controlExpr 控制流类（同上）
+// expr 只管「运算 + 赋值」，其它不依赖 expr 的原子表达式全部拆到 atomExpr 下面：
+//   declAtom     声明：let / const / fun / class / enum / struct
+//   controlAtom  控制流：if / while / do-while / for / foreach / switch / try / return / break / continue
+//   dataAtom     数据与调用：标识符、调用、结构体字面量、import/@导出、各字面量、容器、块、括号
+// 所有原子都有值，所以运算符两侧、条件、return……一律写 expr 即可。
 expr
 	: expr '.' IDENTIFIER argList?                  # Invoke
 	| expr BRACE_ML ( expr | slice ) BRACE_MR       # Select
@@ -112,29 +95,44 @@ expr
 	                       | OP_ASSIGN_EDIV | OP_ASSIGN_MOD | OP_ASSIGN_PMOD | OP_ASSIGN_POW
 	                       | OP_ASSIGN_BIT_AND | OP_ASSIGN_BIT_OR | OP_ASSIGN_BIT_XOR | OP_ASSIGN_BIT_NEG
 	                       | OP_ASSIGN_BIT_SL | OP_ASSIGN_BIT_SR | OP_ASSIGN_BIT_USR ) expr   # AssignOperation
-	// 声明与控制流：同样有值，所以也能出现在上面这些运算里
-	| letExpression         # LetExpr
+	// 原子
+	| atomExpr                                      # Atom
+	;
+
+atomExpr
+	: declAtom
+	| controlAtom
+	| dataAtom
+	;
+
+declAtom
+	: letExpression         # LetExpr
 	| constExpression       # ConstExpr
 	| funcExpression        # FuncExpr
 	| classExpression       # ClassExpr
 	| enumExpression        # EnumExpr
 	| structExpression      # StructExpr
-	| returnExpression      # ReturnExpr
+	;
+
+controlAtom
+	: ifelseExpression      # IfElseExpr
+	| tryExpression         # TryExpr
+	| switchExpression      # SwitchExpr
 	| whileExpression       # WhileExpr
 	| dowhileExpression     # DoWhileExpr
 	| forExpression         # ForExpr
 	| foreachExpression     # ForeachExpr
+	| returnExpression      # ReturnExpr
 	| breakExpression       # BreakExpr
 	| continueExpression    # ContinueExpr
-	| ifelseExpression      # IfElseExpr
-	| tryExpression         # TryExpr
-	| switchExpression      # SwitchExpr
-	| callExpression        # CallExpr
-	| structInit            # StructInitExpr
-	| importExpression      # ImportExpr
-	| exportExpression      # ExportExpr
-	// 字面量
-	| IDENTIFIER                									# IdentifierExpr
+	;
+
+dataAtom
+	: IDENTIFIER                									# IdentifierExpr
+	| callExpression            									# CallExpr
+	| structInit                									# StructInitExpr
+	| importExpression          									# ImportExpr
+	| exportExpression          									# ExportExpr
 	| BOOLEAN          												# BoolExpr
 	| NULL                      									# NullExpr
 	| ( '+' | '-' )? NUMBER     									# NumberExpr
@@ -147,10 +145,9 @@ expr
 	| paren                     # ParenExpr
 	;
 
-// —— 形状分类规则（不参与 expr，只给受限位置用）——
+// —— 形状分类规则（只给受限位置用）——
 literal     : ( '+' | '-' )? NUMBER | STRING | RAW_STRING | FORMAT_STRING | RAW_FORMAT_STRING | BOOLEAN | NULL ;
 typeRef     : IDENTIFIER ( '.' IDENTIFIER )* ;
 lvalue      : IDENTIFIER ( '.' IDENTIFIER | BRACE_ML expr BRACE_MR )* ;
-declExpr    : letExpression | constExpression | funcExpression | classExpression | enumExpression | structExpression ;
-controlExpr : ifelseExpression | whileExpression | dowhileExpression | forExpression | foreachExpression
-            | switchExpression | tryExpression | returnExpression | breakExpression | continueExpression ;
+declExpr    : declAtom ;
+controlExpr : controlAtom ;
