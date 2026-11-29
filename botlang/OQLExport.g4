@@ -1,15 +1,8 @@
-// 对外接口的语法规则：所有与宿主/外界交互的调用都写成 `@名字(参数...)`。
-//
-// 这些规则通过 OQLCore 的 `import OQLExport;` 合并进来，并作为 expr 的 # ExportExpr 候选，
-// 所以既可以当语句（`@reply("hi");`，靠 expr + ';'），也可以当值（`let t = @ai("hi");`）。
-//
-// 参数个数在这里就被钉死（除了少量可变参数接口），写少了/写多了是解析错误，不用等运行期。
-// 参数类型与取值范围由运行期检查，注释里给出约定。
 parser grammar OQLExport;
 
 exportExpression
 	// —— 控制台 / 日志 ——
-	: '@' EXPORT_PRINT '(' ( expr ( ',' expr )* )? ')'		// 输出到控制台/运行日志，任意个参数，返回拼接后的文本
+	: '@' EXPORT_PRINT '(' ( expr ( ',' expr )* )? ')'			// 输出到控制台/运行日志，任意个参数，返回拼接后的文本
 	| '@' EXPORT_LOG '(' expr ',' expr ')'						// @log(级别, 内容)，级别取 'debug' 'info' 'warn' 'error'
 	// —— 发消息 ——
 	| '@' EXPORT_REPLY '(' expr ( ',' expr )* ')'				// @reply(内容[, 是否 @ 发送者[, 是否引用原消息]])

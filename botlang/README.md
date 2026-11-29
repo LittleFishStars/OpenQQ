@@ -15,7 +15,9 @@
 6. 新增 `break` / `continue`，循环 `else` 的「被 break 跳过」语义至此才成立；
 7. 新增对外接口子系统（21 个 `@xxx(...)` 导出调用），单独放在 `OQLExport.g4` + `OQLExportLexer.g4`；
 8. 新增三种注释（`#` 行注释 / `## ##` 块注释 / `### ###` 文档注释，文档注释内 `:tag` 是独立 token）。
-   为此把 `OQLCore` 从 combined grammar 改成 parser grammar + `tokenVocab`（原因见「语法特征」）。
+   为此把 `OQLCore` 从 combined grammar 改成 parser grammar + `tokenVocab`（原因见「语法特征」）；
+9. 阶段一语言构造：赋值与复合赋值、`null`、`const`、可省初始化的 `let`、键值对 `(k: v)` 与字典（键值对列表）、
+   `in` 运算符、三元 `? :`、`try/catch/finally`、`switch/case/default`、`import`；同时删掉了悬空的 `goto`。
 
 其余语言设计尚未改动。
 
@@ -27,7 +29,7 @@
 | `OQLLexer.g4` | 独立 **lexer grammar**：括号、标点、字符串、布尔、空白、三种注释，以及文档注释的 `DOC_MODE`；关键字/标识符/数字/运算符/导出名靠 import 引入 |
 | `OQLNumberLexer.g4` | 数字：二/八/十六进制、小数、科学计数（`e` / `p` 指数） |
 | `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减 |
-| `OQLKeywordLexer.g4` | 关键字：`let` `fun` `return` `class` `if` `else` `do` `while` `for` `foreach` `in` `break` `continue` `goto` |
+| `OQLKeywordLexer.g4` | 关键字：`let` `const` `fun` `return` `class` `if` `else` `do` `while` `for` `foreach` `in` `break` `continue` `switch` `case` `default` `try` `catch` `finally` `import` |
 | `OQLIdentifierLexer.g4` | `IDENTIFIER`，单独成文件只为排在关键字**之后**导入，保证关键字优先（原因见「已修复的问题」） |
 | `OQLExport.g4` | 对外接口（parser grammar）：21 条 `@xxx(...)` 规则，参数个数在语法层钉死 |
 | `OQLExportLexer.g4` | 对外接口的名字 token（`print` `send` `ai` `memory` …） |
@@ -59,6 +61,58 @@ foreach x in [1, 2, 3] { x; } else { 0; };
   因为换行不再是分隔符：`foreach m in [1, 2] { if m > 1 { m; }; };`
 - `else` 的语义与 Python 一致：**循环被 `break` 提前结束就跳过 `else`**，正常跑完才执行 `else`；`continue` 不改变这一点。
 - `do-while` 的 `else` 写在 `while` 条件**之后**：`do { ... } while cond else { ... };`。
+
+## 声明、赋值与空值
+
+```
+let a;                  # 只声明，不赋值
+let b = 1;
+const N = 10;           # 常量必须初始化
+a = 2;                  # 赋值：优先级最低、右结合，所以 a = b = 1 可行
+a += 3; a -= 1; a *= 2; a /= 2; a //= 2; a %= 3; a %%= 5; a **= 2;
+a &= 1; a |= 2; a ^= 3; a ~= 1; a <<= 1; a >>= 1; a >>>= 1;
+obj.name = 2;           # 左值可以是成员访问或下标
+arr[0] = 3;
+let n = null;
+```
+
+赋值只是语法上成立，「左值必须是可写目标」「const 不可再赋值」「null 参与运算时的规则」都留给实现层的语义检查。
+
+## 键值对与字典
+
+键值对写成 `(键: 值)`，**字典就是键值对列表**：
+
+```
+let p = ('k': 1);                     # 键值对 → pair 节点
+let d = [('a': 1), ('b': 2)];         # 字典 → 只含 pair 的 list
+if 'a' in d { @reply('有'); };        # in 用于判断包含
+```
+
+三种括号形状靠**元数与分隔符**区分，互不歧义：
+
+| 写法 | 节点 | 说明 |
+| --- | --- | --- |
+| `(x)` | `paren` | 1 个表达式 |
+| `(k: v)` | `pair` | 键值对，用冒号 |
+| `(a, b)` / `(a, b, c)` | `tuple` | 2 元及以上，用逗号 |
+| `f(a, b)` / `f()` / `fun (x, y)` / `class (A)` | `argList` | 实参/形参/父类列表，0..n 个 |
+
+## 三元与 try / switch / import
+
+```
+let label = score > 60 ? 'pass' : 'fail';
+
+try { @ai('hi'); } catch (e) { @print(e); } finally { @log('info', 'done'); };
+try { 1; } catch { 0; };              # catch 的参数可省
+
+switch cmd {
+    case 'hi':  @reply('hi'); break;
+    case 'bye': @reply('bye');
+    default:    @reply('?');
+};
+
+import 'lib.oql';                     # 路径解析与加载顺序由实现层决定
+```
 
 ## 注释
 
@@ -149,6 +203,12 @@ for let i = 0; i < 3; i++ { i; } else { 0; };
 foreach x in [1, 2] { x; } else { 0; };
 foreach x in [1, 2] { if x > 1 { break; }; } else { 0; };
 foreach x in [1, 2] { if x < 2 { continue; }; };
+let total = 0;
+foreach x in [1, 2] { total += x; };
+let d = [('a': 1), ('b': 2)];
+let label = 'a' in d ? 'has' : 'none';
+try { @print(label); } catch (e) { 0; };
+switch label { case 'has': @print(total); default: 0; };
 let text = @event('text');
 if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
 @remember('chat', 'last', text);
@@ -178,7 +238,9 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
   语句只是 `expr endStatement`。
 - 代码块用 `{}`，列表 `[]`，元组/调用/分组统一用 `()`；`class` 继承用 `: expr, expr { }`。
 - `expr [ slice ]` 做下标与切片，`expr . name (args)` 做方法调用。
-- `fun` 是匿名函数：`let f = fun (x) { ... };`，没有 `fun 名字(...)` 的形式。
+- `fun` 是匿名函数：`let f = fun (x) { ... };`，没有 `fun 名字(...)` 的形式（用户明确不需要具名函数）。
+- 赋值是 `expr` 里优先级最低、右结合的候选；`? :` 在它之上，`in` 与比较运算同级。
+- `in` 是二元运算符，和 `foreach ... in ...` 不冲突：`foreach` 后面是 `varList KEY_IN expr`。
 - `@xxx(...)` 导出是**表达式**（`# ExportExpr`），不再是单独的语句规则：这样 `let t = @ai(...)` 才写得出来，
   而 `@print(...);` 这种语句形态由「表达式 + `;`」自动覆盖，不必再有一条只在语句位置生效的规则。
 - 四条循环规则都带 `( KEY_ELSE block )?`；`else` 只认紧随其后的一对 `{}`，不像 `if` 那样可以接 `else if`。
