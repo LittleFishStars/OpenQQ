@@ -13,6 +13,7 @@ BRACE_LR  : '}' ;
 SEMI     : ';' ;
 COMMA    : ',' ;
 COLON    : ':' ;
+DOLLAR   : '$' ;
 QUESTION : '?' ;
 AT       : '@' ;
 DOT      : '.' ;

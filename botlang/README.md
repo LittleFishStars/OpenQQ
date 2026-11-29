@@ -16,7 +16,7 @@
 7. 新增对外接口子系统（21 个 `@xxx(...)` 导出调用），单独放在 `OQLExport.g4` + `OQLExportLexer.g4`；
 8. 新增三种注释（`#` 行注释 / `## ##` 块注释 / `### ###` 文档注释，文档注释内 `:tag` 是独立 token）。
    为此把 `OQLCore` 从 combined grammar 改成 parser grammar + `tokenVocab`（原因见「语法特征」）；
-9. 阶段一语言构造：赋值与复合赋值、`null`、`const`、可省初始化的 `let`、键值对 `(k: v)` 与字典（键值对列表）、
+9. 阶段一语言构造：赋值与复合赋值、`null`、`const`、可省初始化的 `let`、键值对 `$(k: v)`、列表 `$[...]`、字典 `${k: v, ...}`、元组 `$(...)`、
    `in` 运算符、三元 `? :`、`try/catch/finally`、`switch/case/default`、`import`；同时删掉了悬空的 `goto`；
 10. 语义约定落地：文档注释只认「贴语句前」、成对未闭合的构造以 EOF 兜底、程序与程序段（块）都有值、
    `import` 变成表达式以接收被导入程序的值。
@@ -45,13 +45,13 @@
 for let i = 0; i < 3; i++ { i; };
 for ; i < 3; { i; };
 for let i = 0; ; i++ { i; };
-foreach x in [1, 2, 3] { x; };
+foreach x in $[1, 2, 3] { x; };
 foreach k, v in m { k; };
 
 while a < 3 { a++; } else { 0; };
 do { a++; } while a < 3 else { 0; };
 for let i = 0; i < 3; i++ { i; } else { 0; };
-foreach x in [1, 2, 3] { x; } else { 0; };
+foreach x in $[1, 2, 3] { x; } else { 0; };
 ```
 
 - `for` 是三段式，三段都是表达式，任一段可省（省掉就只留分号）：`for ; i < 3; { i; };` 省 init 与 update，
@@ -60,7 +60,7 @@ foreach x in [1, 2, 3] { x; } else { 0; };
   `==` `!=` `++` `--`，没有裸 `=`），更新段靠 `i++` / `i--`。
 - `foreach` 的变量可多个：`foreach k, v in m { k; };`。
 - `for` / `foreach` / `while` / `do-while` 和 `if` 一样是**表达式**（可作值），当语句用时后面要补 `;`，
-  因为换行不再是分隔符：`foreach m in [1, 2] { if m > 1 { m; }; };`
+  因为换行不再是分隔符：`foreach m in $[1, 2] { if m > 1 { m; }; };`
 - `else` 的语义与 Python 一致：**循环被 `break` 提前结束就跳过 `else`**，正常跑完才执行 `else`；`continue` 不改变这一点。
 - `do-while` 的 `else` 写在 `while` 条件**之后**：`do { ... } while cond else { ... };`。
 
@@ -80,24 +80,33 @@ let n = null;
 
 赋值只是语法上成立，「左值必须是可写目标」「const 不可再赋值」「null 参与运算时的规则」都留给实现层的语义检查。
 
-## 键值对与字典
+## 列表、字典、元组与键值对
 
-键值对写成 `(键: 值)`，**字典就是键值对列表**：
+四种字面量都带 `$` 前缀，与「索引/切片」用的方括号、程序段用的花括号区分开：
 
 ```
-let p = ('k': 1);                     # 键值对 → pair 节点
-let d = [('a': 1), ('b': 2)];         # 字典 → 只含 pair 的 list
-if 'a' in d { @reply('有'); };        # in 用于判断包含
+let l = $[1, 2, 3];                   # 列表
+let e = $[];
+let d = ${name: 'x', age: 3};         # 字典：key: value
+let ed = ${};
+let t = $(a, b, c);                   # 元组（2 元及以上）
+let one = $(a);                       # 一元组
+let none = $();
+let p = $(k: 1);                      # 键值对类型
 ```
 
-三种括号形状靠**元数与分隔符**区分，互不歧义：
+`$(` 后面出现 **冒号** 就是键值对，出现 **逗号或右括号** 就是元组，二者不歧义：
 
 | 写法 | 节点 | 说明 |
 | --- | --- | --- |
-| `(x)` | `paren` | 1 个表达式 |
-| `(k: v)` | `pair` | 键值对，用冒号 |
-| `(a, b)` / `(a, b, c)` | `tuple` | 2 元及以上，用逗号 |
-| `f(a, b)` / `f()` / `fun (x, y)` / `class (A)` | `argList` | 实参/形参/父类列表，0..n 个 |
+| `$[a, b]` | `list` | 列表，可空 |
+| `${k: v, ...}` | `dict` | 字典，每项是 `dictEntry`（`键: 值`），可空 |
+| `$(a)` / `$(a, b, c)` / `$()` | `tuple` | 元组，**含一元组** |
+| `$(k: v)` | `pair` | 键值对类型 |
+| `(x)` | `paren` | 括号分组 |
+| `f(a, b)` / `fun (x, y)` / `class (A)` | `argList` | 实参/形参/父类，0..n |
+
+`a[0]`、`a[1:2]` 仍是下标与切片（没有 `$`）。
 
 ## 三元与 try / switch / import
 
@@ -122,7 +131,7 @@ let lib = import 'lib.oql';           # import 是表达式，返回被导入程
 
 ```
 let v = { let a = 1; a + 1 };     # 块的值 = 2
-{ let t = 0; foreach x in [1, 2] { t += x; }; t };   # 程序段当语句
+{ let t = 0; foreach x in $[1, 2] { t += x; }; t };   # 程序段当语句
 let r = if cond { 1 } else { 2 }; # if 的块带尾表达式，整条 if 也有值
 let f = fun (x) { x + 1 };        # 函数体的尾表达式就是返回值
 ```
@@ -225,19 +234,19 @@ let a = 1;            # 行注释
 let f = fun (x) { return x + 1; };
 for let i = 0; i < 3; i++ { i; };
 for ; i < 3; { i; };
-foreach x in [1, 2, 3] { x; };
+foreach x in $[1, 2, 3] { x; };
 foreach k, v in m { k; };
 while a < 10 { a++; };
 if a < 2 { a; } else { 0; };
 while a < 3 { a++; } else { 0; };
 do { a++; } while a < 3 else { 0; };
 for let i = 0; i < 3; i++ { i; } else { 0; };
-foreach x in [1, 2] { x; } else { 0; };
-foreach x in [1, 2] { if x > 1 { break; }; } else { 0; };
-foreach x in [1, 2] { if x < 2 { continue; }; };
+foreach x in $[1, 2] { x; } else { 0; };
+foreach x in $[1, 2] { if x > 1 { break; }; } else { 0; };
+foreach x in $[1, 2] { if x < 2 { continue; }; };
 let total = 0;
-foreach x in [1, 2] { total += x; };
-let d = [('a': 1), ('b': 2)];
+foreach x in $[1, 2] { total += x; };
+let d = ${a: 1, b: 2};
 let label = 'a' in d ? 'has' : 'none';
 try { @print(label); } catch (e) { 0; };
 switch label { case 'has': @print(total); default: 0; };
@@ -268,8 +277,8 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
   `program` / `block` / `list` / `tuple` / `paren` / `varList` / `let` / `class` 里的 `NEWLINE*?` 引用全部删掉。
 - **表达式式语言**：`let` / `fun` / `class` / `if` / `while` / `do-while` / `for` / `foreach` / `return` 都是 expr 的候选，
   语句只是 `expr endStatement`。
-- 代码块 `{}` 是程序段（见上），列表 `[]`；圆括号按元数分流：`paren`(1) / `pair`(冒号) / `tuple`(逗号 ≥2) /
-  `argList`(0..n，调用与形参)。`class` 继承用 `: expr, expr { }`。
+- 代码块 `{}` 是程序段（见上）；字面量带 `$` 前缀：`$[...]` 列表、`${...}` 字典、`$(...)` 元组/键值对；
+  圆括号本身只做分组，`argList`（0..n）用于调用与形参。`class` 继承用 `: expr, expr { }`。
 - `expr [ slice ]` 做下标与切片，`expr . name (args)` 做方法调用。
 - `fun` 是匿名函数：`let f = fun (x) { ... };`，没有 `fun 名字(...)` 的形式（用户明确不需要具名函数）。
 - 赋值是 `expr` 里优先级最低、右结合的候选；`? :` 在它之上，`in` 与比较运算同级。

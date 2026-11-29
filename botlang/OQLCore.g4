@@ -8,11 +8,13 @@ statement : expr endStatement ;	// 文档注释在隐藏通道，不参与语法
 varList : IDENTIFIER (',' IDENTIFIER)* ;
 
 block : BRACE_LL statement* expr? BRACE_LR ;	// 程序段：自带作用域，末尾裸表达式是它的值
-list : BRACE_ML expr (',' expr)* BRACE_MR ;
+list : '$' BRACE_ML ( expr (',' expr)* )? BRACE_MR ;			// 列表 $[a, b, c]
+dict : '$' BRACE_LL ( dictEntry (',' dictEntry)* )? BRACE_LR ;	// 字典 ${k: v, ...}
+dictEntry : expr ':' expr ;										// 字典里的一项（键: 值）
 argList : BRACE_SL ( expr (',' expr)* )? BRACE_SR ;				// 实参列表（0..n），调用/函数/类共用
-paren : BRACE_SL expr BRACE_SR ;								// 1 元括号
-pair : BRACE_SL expr ':' expr BRACE_SR ;						// 键值对 (键: 值)；字典 = 键值对列表
-tuple : BRACE_SL expr ',' expr (',' expr)* BRACE_SR ;			// 2 元及以上元组
+paren : BRACE_SL expr BRACE_SR ;								// 括号分组 (x)
+pair : '$' BRACE_SL expr ':' expr BRACE_SR ;					// 键值对类型 $(键: 值)
+tuple : '$' BRACE_SL ( expr (',' expr)* )? BRACE_SR ;			// 元组 $(a)、$(a, b, c)，含一元组
 slice : expr (':' expr)? (':' expr)? ;
 
 letExpression : KEY_LET varList ( '=' expr (',' expr)* )? ;			// 变量声明，可只声明不赋值
@@ -90,6 +92,7 @@ expr
 	| ( '+' | '-' )? NUMBER     # NumberExpr
 	| STRING                    # StringExpr
 	| block                     # BlockExpr
+	| dict                      # DictExpr
 	| pair                      # PairExpr
 	| tuple                     # TupleExpr
 	| list                      # ListExpr
