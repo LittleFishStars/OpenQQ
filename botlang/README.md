@@ -1,27 +1,28 @@
-# botlang — OQL（OpenQQ Language）语法工作区
+# botlang — Sigil（符印语）语法工作区
 
-本目录用于给 OpenQQ 的 Bot 增加一门**文本编程语言 OQL**，作为 WebUI 里积木编程（`src/bot/blocks.mjs` +
+本目录用于给 OpenQQ 的 Bot 增加一门**文本编程语言 Sigil**（中文可叫「符印语」），作为 WebUI 里积木编程（`src/bot/blocks.mjs` +
 `compile.mjs` + `interpreter.mjs`）的文本化对等物。
 
 ## 现状
 
 以 TIE 的 ANTLR 语法（`/home/ylxc/Projects/study/ANTLR/TIE/Antlr`）为起点，已做的改动：
 
-1. `TIE` 前缀统一改名成 `OQL`（文件名、`grammar` 声明、`import` 全部同步），按仓库 `.gitattributes` 统一成 LF；
+1. `TIE` 前缀统一改名（`TIE` → `OQL` → 现名 `Sigil`；文件名、`grammar` 声明、`import` 全部同步），
+   按仓库 `.gitattributes` 统一成 LF；
 2. 删除 `NEWLINE` token，**换行不再是语句分隔符**，语句只靠 `;` 分隔；
 3. 新增 `for`（三段式）与 `foreach`（`in` 迭代）两种循环；
 4. 修掉「关键字被 `IDENTIFIER` 吃掉」的既有缺陷（做法见下文「已修复的问题」）；
 5. 四种循环（`while` / `do-while` / `for` / `foreach`）都支持 Python 风格的 `else` 分支；
 6. 新增 `break` / `continue`，循环 `else` 的「被 break 跳过」语义至此才成立；
 7. 对外接口：`@名字(参数...)` 导出表达式，主体/外部两层设计，名字由外部程序在运行时注册
-   （原先写死的 21 个导出名 token 已删除，规则并入 parser 分片的 `OQLDataParser.g4`）；
+   （原先写死的 21 个导出名 token 已删除，规则并入 parser 分片的 `SigilDataParser.g4`）；
 8. 新增三种注释（`#` 行注释 / `## ##` 块注释 / `### ###` 文档注释，文档注释内 `:tag` 是独立 token）。
-   为此把 `OQLCore` 从 combined grammar 改成 parser grammar + `tokenVocab`（原因见「语法特征」）；
+   为此把 `SigilCore` 从 combined grammar 改成 parser grammar + `tokenVocab`（原因见「语法特征」）；
 9. 阶段一语言构造：赋值与复合赋值、`null`、`const`、可省初始化的 `let`、键值对 `$(k: v)`、列表 `$[...]`、字典 `${k: v, ...}`、元组 `$(...)`、
    `in` 运算符、`try/catch/finally`、`switch/case/default`、`import`；同时删掉了悬空的 `goto`；
 10. 语义约定落地：文档注释只认「贴语句前」、成对未闭合的构造以 EOF 兜底、程序与程序段（块）都有值、
    `import` 变成表达式以接收被导入程序的值；
-11. 头文件是**独立语言**（`OQLHeader.g4` 为 combined grammar，自带词法与 parser）：第一行 `#命名空间`，随后
+11. 头文件是**独立语言**（`SigilHeader.g4` 为 combined grammar，自带词法与 parser）：第一行 `#命名空间`，随后
    `@名字(参数: 类型) -> 类型;` 声明外部内容；主语言只用 `include 'x.ohd';` 指向它（只允许在文件最前，可多条）。
    两边零 import，主语言词法里不再有 `NS_DECL` / `ARROW`；
 12. 层标签：`<名字>` 贴在函数与四种循环前，`break` / `continue` 可用 `<名字>` 或 `<数字>` 跳到指定层
@@ -35,7 +36,7 @@
    `*rest`（收多余位置实参）与 `**named`（收多余命名实参）；
 18. 解构：`let a, b = $[1, 2];` 按位置把列表/元组展开到多个名字；
 19. 触发器：`when @名字(形参) { ... }`，外部触发时执行该 block；
-20. **魔法名** `$add$`（类似 Python 的 `__add__`）：37 个名字固定在 `OQLMagicLexer.g4`，可在类体里绑定运算符/协议方法，
+20. **魔法名** `$add$`（类似 Python 的 `__add__`）：37 个名字固定在 `SigilMagicLexer.g4`，可在类体里绑定运算符/协议方法，
    语法层只认形状（`MAGIC_NAME : ':' 名字 ':'`），名字白名单由实现层定。
 15. `expr` 只保留**运算与赋值**，其余原子表达式拆到 `atomExpr`（再分 `declAtom` / `controlAtom` / `dataAtom`）；
    所有原子都有值、都能参与运算。另有**形状分类**规则 `literal` / `typeRef` / `lvalue`，用于枚举值、类型位置、赋值左侧。
@@ -46,20 +47,20 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `OQLCore.g4` | **组合 parser**（`tokenVocab = OQLLexer`）：只放入口 `program` / `endStatement` / `includeStatement` / `statement`，其余规则在下面 5 个分片里 |
-| `OQLCommonParser.g4` | 通用小规则：`var` / `varList` / `labelPrefix` / `jumpLabel` / `pair` / `slice` / 形状分类 `literal` `typeRef` `lvalue` |
-| `OQLDataParser.g4` | 数据与调用：`block` / `list` / `dict` / `tuple` / `paren` / 实参（`callArgs` `posArgs` `namedArgs` `namedArg`）/ `callExpression` / `exportExpression` / `importExpression` / `structInit` |
-| `OQLDeclParser.g4` | 声明：形参四段（`argList` `argReqs` `argOpts` `argRest` `starParam` `namedRestParam` …）/ `enumExpression` / `structExpression` / `let` / `const` / `fun` / `class` |
-| `OQLControlParser.g4` | 控制流与触发器：`if` / `try` / `switch` / 四种循环 / `return` / `break` / `continue` / `throw` / `when` |
-| `OQLExprParser.g4` | 表达式本体：`expr`（运算符 + 赋值）与 `atomExpr` / `declAtom` / `controlAtom` / `dataAtom` |
-| `OQLLexer.g4` | 主语言的**组合 lexer**：只负责装配，全部规则都在下面 5 个分片里（import 顺序即优先级） |
-| `OQLPunctLexer.g4` | 标点：`() [] {} ; , : $ ? @ .` |
-| `OQLOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减、赋值与复合赋值 |
-| `OQLCommentLexer.g4` | 三种注释 + 文档注释的 `DOC_MODE` 与全部 `DOC_*` token（lexical mode 只能在 lexer grammar 里，所以整组放在这里） |
-| `OQLLiteralLexer.g4` | 字面量：数字（二/八/十六进制、小数、科学计数）、字符串（三种引号 + `r`/`f`/`rf`/`fr` 前缀 + 未闭合兜底）、`BOOLEAN`、`NULL` |
-| `OQLMagicLexer.g4` | 37 个魔法名 token（`$add$`、`$str$` …），可重载集合固定，名单外不是名字 |
-| `OQLKeywordLexer.g4` | 关键字 + `IDENTIFIER` + `WS`；标识符放在关键字之后，保证关键字优先 |
-| `OQLHeader.g4` | **头文件是另一门独立的小语言**：combined grammar，自带词法与 parser，入口 `header()`；注释是 `//` `/* */` `''' '''`，`#` 只用于命名空间；与主语言零 import，只有主语言的 `include` 语句指向它 |
+| `SigilCore.g4` | **组合 parser**（`tokenVocab = SigilLexer`）：只放入口 `program` / `endStatement` / `includeStatement` / `statement`，其余规则在下面 5 个分片里 |
+| `SigilCommonParser.g4` | 通用小规则：`var` / `varList` / `labelPrefix` / `jumpLabel` / `pair` / `slice` / 形状分类 `literal` `typeRef` `lvalue` |
+| `SigilDataParser.g4` | 数据与调用：`block` / `list` / `dict` / `tuple` / `paren` / 实参（`callArgs` `posArgs` `namedArgs` `namedArg`）/ `callExpression` / `exportExpression` / `importExpression` / `structInit` |
+| `SigilDeclParser.g4` | 声明：形参四段（`argList` `argReqs` `argOpts` `argRest` `starParam` `namedRestParam` …）/ `enumExpression` / `structExpression` / `let` / `const` / `fun` / `class` |
+| `SigilControlParser.g4` | 控制流与触发器：`if` / `try` / `switch` / 四种循环 / `return` / `break` / `continue` / `throw` / `when` |
+| `SigilExprParser.g4` | 表达式本体：`expr`（运算符 + 赋值）与 `atomExpr` / `declAtom` / `controlAtom` / `dataAtom` |
+| `SigilLexer.g4` | 主语言的**组合 lexer**：只负责装配，全部规则都在下面 5 个分片里（import 顺序即优先级） |
+| `SigilPunctLexer.g4` | 标点：`() [] {} ; , : $ ? @ .` |
+| `SigilOperatorLexer.g4` | 运算符：算术、位运算、比较、逻辑、自增自减、赋值与复合赋值 |
+| `SigilCommentLexer.g4` | 三种注释 + 文档注释的 `DOC_MODE` 与全部 `DOC_*` token（lexical mode 只能在 lexer grammar 里，所以整组放在这里） |
+| `SigilLiteralLexer.g4` | 字面量：数字（二/八/十六进制、小数、科学计数）、字符串（三种引号 + `r`/`f`/`rf`/`fr` 前缀 + 未闭合兜底）、`BOOLEAN`、`NULL` |
+| `SigilMagicLexer.g4` | 37 个魔法名 token（`$add$`、`$str$` …），可重载集合固定，名单外不是名字 |
+| `SigilKeywordLexer.g4` | 关键字 + `IDENTIFIER` + `WS`；标识符放在关键字之后，保证关键字优先 |
+| `SigilHeader.g4` | **头文件是另一门独立的小语言**：combined grammar，自带词法与 parser，入口 `header()`；注释是 `//` `/* */` `''' '''`，`#` 只用于命名空间；与主语言零 import，只有主语言的 `include` 语句指向它 |
 
 `.antlr/` 是 IDE 的 ANTLR 插件在 `.g4` 内容变化时自动重建的产物目录（实验确认：改内容必重建，仅 `touch` 不会），
 已加入 `.gitignore`，不入库；如需彻底不再生成，要在插件设置里关掉自动生成或把输出目录指到 `build/`。
@@ -81,7 +82,7 @@ foreach x in $[1, 2, 3] { x; } else { 0; };
 
 - `for` 是三段式，三段都是表达式，任一段可省（省掉就只留分号）：`for ; i < 3; { i; };` 省 init 与 update，
   `for let i = 0; ; i++ { i; };` 省条件（= 无条件，interpreter 侧要自己限步数）。
-- 初始化段写 `let i = 0` 而不是 `i = 0`——**这门语言目前没有赋值运算符**（`OQLOperatorLexer.g4` 里只有
+- 初始化段写 `let i = 0` 而不是 `i = 0`——**这门语言目前没有赋值运算符**（`SigilOperatorLexer.g4` 里只有
   `==` `!=` `++` `--`，没有裸 `=`），更新段靠 `i++` / `i--`。
 - `foreach` 的变量可多个：`foreach k, v in m { k; };`。
 - `for` / `foreach` / `while` / `do-while` 和 `if` 一样是**表达式**（可作值），当语句用时后面要补 `;`，
@@ -229,7 +230,7 @@ let w = v + Vec(2);        # 调用 v.$add$(Vec(2))
 let s = str(w);            # 调用 w.$str$()
 ```
 
-- **可重载的集合是固定的**：下面 37 个名字各自是一个独立 token（`OQLMagicLexer.g4`），
+- **可重载的集合是固定的**：下面 37 个名字各自是一个独立 token（`SigilMagicLexer.g4`），
   名单外的 `$foo$` 不是名字，直接语法错误——不会出现「语法通过但运行时不认」的情况
 - 定界符是 `$`：两侧 `$` 必须紧贴名字，`$ add$` 不算魔法名；也不会和三段切片 `a[x:y:z]` 冲突
 - 能出现的位置：变量/形参声明、表达式（当普通名字用）、成员调用 `v.$add$(2)`、赋值目标
@@ -521,16 +522,26 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
 反例（应当解析失败）：`1⏎2`（换行不再分隔语句）、`for i in x { }`（for 必须三段分号）、
 `foreach x [1] { }`（缺 `in`）、`fun f(x) { }`（`fun` 是匿名函数，写成 `let f = fun (x) { };`）。
 
-## 名字映射（改动前的一一对应）
+## 命名沿革
 
-| 旧（TIE） | 新（OQL） |
+这门语言从 TIE 的 ANTLR 语法改出来，名字换过两次：
+
+`TIE`（原项目）→ `OQL`（OpenQQ Language）→ **`Sigil`**（符印语，2026-11-29 定名）
+
+叫 Sigil 的理由：这门语言最显眼的特征就是各种**前导符号**——`$add$` 魔法名、`@名字` 对外接口、
+`<标签>` 层名、`#命名空间` / `#注释`、`$[...]` `$ {...}` `$(...)` 字面量。这些符号在英文里正是 sigil（符印）。
+
+文件与 grammar 名一并改成 `Sigil*` 前缀，当前布局：
+
+| 词法（lexer） | 语法（parser） |
 | --- | --- |
-| `TIECore.g4` → `grammar TIECore;` | `OQLCore.g4` → `grammar OQLCore;` |
-| `TIELexer.g4` | `OQLLexer.g4` |
-| `TIENumberLexer.g4` | `OQLNumberLexer.g4` |
-| `TIEOperatorLexer.g4` | `OQLOperatorLexer.g4` |
-| `TIEKeywordLexer.g4` | `OQLKeywordLexer.g4` |
-| （原 `OQLLexer.g4` 内的 `IDENTIFIER`） | `OQLIdentifierLexer.g4`（排在 import 最后，保证关键字优先） |
+| `SigilLexer.g4`（装配） | `SigilCore.g4`（装配 + 入口） |
+| `SigilPunctLexer.g4` | `SigilCommonParser.g4` |
+| `SigilOperatorLexer.g4` | `SigilDataParser.g4` |
+| `SigilCommentLexer.g4` | `SigilDeclParser.g4` |
+| `SigilLiteralLexer.g4` | `SigilControlParser.g4` |
+| `SigilMagicLexer.g4` | `SigilExprParser.g4` |
+| `SigilKeywordLexer.g4` | `SigilHeader.g4`（独立小语言） |
 
 ## 语法特征与约束
 
@@ -552,25 +563,26 @@ if @flag('mentioned') { let ans = @ai(text); @reply(ans, true, true); };
   也能出现在任何表达式位置；它们作用于最内层循环，出现在循环之外是**语义错误**，语法层不拦（留给解释器检查）。
 - 花括号让 `else` 归属明确：`if a { while b { } else { }; } else { }` 里内层 `else` 属于 `while`、外层属于 `if`，
   ANTLR 生成时无歧义告警（已实测三种嵌套组合）。
-- 空值/类型系统/异常/Bot 宿主 API（收发消息、记忆、AI 调用）目前**都不存在**，这是 OQL 要补的部分。
-- **词法与语法已拆开**：`OQLCore` 是 parser grammar（`tokenVocab = OQLLexer`），`OQLLexer` 是独立 lexer grammar。
+- 空值/类型系统/异常/Bot 宿主 API（收发消息、记忆、AI 调用）目前**都不存在**，这是 Sigil 要补的部分。
+- **词法与语法已拆开**：`SigilCore` 是 parser grammar（`tokenVocab = SigilLexer`），`SigilLexer` 是独立 lexer grammar。
   原因是文档注释的 `:tag` 必须靠 ANTLR 的 lexical mode 切词，而 mode 只能定义在独立的 lexer grammar 里——
   `import` 进来的 lexer 带 mode 会直接报 `M is not a recognized mode name`（实测）。生成顺序因此变成先 lexer 后 parser。
-- `OQLCore.g4` 的 target 现为 `options { language = TypeScript; }`（配合 OpenQQ 的 Node 运行时）；要生成别的目标
+- `SigilCore.g4` 的 target 现为 `options { language = TypeScript; }`（配合 OpenQQ 的 Node 运行时）；要生成别的目标
   就改这一行，命令行 `-Dlanguage=` 会被它覆盖。
 
 ## 已修复的问题：关键字被 `IDENTIFIER` 吃掉
 
 原状：`let a = 1;` 里 `let` 的 token 是 `IDENTIFIER` 而非 `KEY_LET`，所有带关键字的程序都解析失败。
 根因是 ANTLR 的 import 合并顺序——**引用方自己写的规则排在 import 进来的规则之前**，等长匹配时先定义者胜，
-而 `IDENTIFIER` 原先就写在 `OQLLexer.g4` 里，`KEY_*` 是 import 来的。
+而 `IDENTIFIER` 原先就写在 `SigilLexer.g4` 里，`KEY_*` 是 import 来的。
 
-修法：让 `IDENTIFIER` 排在所有关键字**之后**。当前做法是把它单独成 `OQLIdentifierLexer.g4`，
-并放在 `OQLLexer.g4` 的 import 列表最末——ANTLR 把 import 进来的规则接在自有规则之后、按引入顺序排列，
-所以关键字先于标识符匹配：
+修法：让 `IDENTIFIER` 排在所有关键字**之后**。当前做法是把关键字和 `IDENTIFIER` 放在同一个分片
+`SigilKeywordLexer.g4` 里、`IDENTIFIER` 写在最后——ANTLR 在同一 grammar 内按书写顺序决定等长匹配的胜者：
 
 ```
-import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLIdentifierLexer;
+KEY_LET : 'let' ;
+...
+IDENTIFIER : [_\p{Letter}]+ [\p{Letter}_0-9]* ;
 ```
 
 实测 token 流：`for foreach in let` → `'for'` `'foreach'` `'in'` `'let'`，全部是关键字；
@@ -578,7 +590,7 @@ import OQLNumberLexer, OQLOperatorLexer, OQLKeywordLexer, OQLIdentifierLexer;
 
 ## 已修复的问题：布尔字面量永远匹配不到
 
-原状：`OQLLexer.g4` 写的是 `TRUE : 'true' ; FALSE : 'false' ; BOOLEAN : TRUE | FALSE ;`，而 parser 引用的是 `BOOLEAN`。
+原状：`SigilLexer.g4` 写的是 `TRUE : 'true' ; FALSE : 'false' ; BOOLEAN : TRUE | FALSE ;`，而 parser 引用的是 `BOOLEAN`。
 lexer 规则按定义顺序匹配，`true` 永远先被 `TRUE` 吃掉，`BOOLEAN` 根本产不出来，
 于是 `let b = true;`、`@print(true)` 都报 `no viable alternative`。修法：布尔只留一个 token ——
 `BOOLEAN : 'true' | 'false' ;`，删掉 `TRUE` / `FALSE`。
@@ -588,20 +600,20 @@ lexer 规则按定义顺序匹配，`true` 永远先被 `TRUE` 吃掉，`BOOLEAN
 - 本机有 `java`（OpenJDK 27）与 `node` v26、`python3`；`antlr4` 命令未安装。
 - 验证语法最省事的办法（本次用的流程，jar 用完即删）。**注意是两步生成，先 lexer 后 parser**：
   1. `curl -sSLO https://repo1.maven.org/maven2/org/antlr/antlr4/4.13.2/antlr4-4.13.2-complete.jar`
-  2. `OQLCore.g4` / `OQLHeader.g4` 里写着 `language = TypeScript`，要跑 Java 测试就先复制一份改成 `Java`；
-     `OQLLexer.g4` 目前**没有** language 选项（用默认 target），要生成 TypeScript 词法就加 `-Dlanguage=TypeScript`
-  3. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLLexer.g4`（产出 `OQLLexer.java` 与 `OQLLexer.tokens`）
-  4. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLCore.g4`（靠上一步的 `.tokens` 解析 tokenVocab；
+  2. `SigilCore.g4` / `SigilHeader.g4` 里写着 `language = TypeScript`，要跑 Java 测试就先复制一份改成 `Java`；
+     `SigilLexer.g4` 目前**没有** language 选项（用默认 target），要生成 TypeScript 词法就加 `-Dlanguage=TypeScript`
+  3. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . SigilLexer.g4`（产出 `SigilLexer.java` 与 `SigilLexer.tokens`）
+  4. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . SigilCore.g4`（靠上一步的 `.tokens` 解析 tokenVocab；
      `import` 的 5 个 parser 分片会自动从 `-lib` 目录读，所以 `.g4` 要都放在同一目录）
-  5. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . OQLHeader.g4`（独立语言，自己生成 `OQLHeader(Lexer|Parser).java`）
+  5. `java -jar antlr4-4.13.2-complete.jar -o gen -lib . SigilHeader.g4`（独立语言，自己生成 `SigilHeader(Lexer|Parser).java`）
   6. `javac -cp antlr4-4.13.2-complete.jar -d gen gen/*.java`
-  7. 自定义驱动（`TestRig` 不适用：主语言的词法类叫 `OQLLexer` 而不是 `OQLCoreLexer`）。两套 parser 分开用：
+  7. 自定义驱动（`TestRig` 不适用：主语言的词法类叫 `SigilLexer` 而不是 `SigilCoreLexer`）。两套 parser 分开用：
      ```
      // 脚本
-     OQLCore  parser = new OQLCore(new CommonTokenStream(new OQLLexer(CharStreams.fromString(src))));
+     SigilCore  parser = new SigilCore(new CommonTokenStream(new SigilLexer(CharStreams.fromString(src))));
      ParseTree t = parser.program();
      // 头文件
-     OQLHeaderParser hp = new OQLHeaderParser(new CommonTokenStream(new OQLHeaderLexer(CharStreams.fromString(src))));
+     SigilHeaderParser hp = new SigilHeaderParser(new CommonTokenStream(new SigilHeaderLexer(CharStreams.fromString(src))));
      ParseTree h = hp.header();
      ```
      打印用 `Trees.toStringTree(tree, parser)`。
