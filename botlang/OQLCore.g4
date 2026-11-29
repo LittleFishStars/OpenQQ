@@ -1,10 +1,23 @@
-grammar OQLCore;
-import OQLLexer, OQLExport;
-options { language = TypeScript; }
+parser grammar OQLCore;
+options { language = TypeScript; tokenVocab = OQLLexer; }
+// OQLLexer 是独立 lexer grammar（文档注释要用 lexical mode，mode 不能靠 import 传进来），
+// 所以这里用 tokenVocab 引用它的 token，不再 import 词法。
+import OQLExport;
 
 program : statement* expr? EOF ;
 endStatement : ';' ;
-statement : expr endStatement ;
+statement
+	: docComment? expr endStatement		// 语句（前面可以贴一段文档注释）
+	| docComment						// 单独一段文档注释也合法，由前端决定它归属下一条语句
+	;
+
+// 文档注释：### ... ###，内部由 :tag 特殊标识符、普通文本与换行组成
+docComment : DOC_OPEN docContent* DOC_CLOSE ;
+docContent : docTag | DOC_TEXT | DOC_EOL ;
+docTag
+	: DOC_BRIEF | DOC_PARAM | DOC_RETURN | DOC_THROWS | DOC_EXAMPLE | DOC_NOTE
+	| DOC_SEE | DOC_AUTHOR | DOC_SINCE | DOC_TODO | DOC_TYPE | DOC_DEPRECATED | DOC_TAG_OTHER
+	;
 varList : IDENTIFIER (',' IDENTIFIER)* ;
 
 block : BRACE_LL statement* BRACE_LR ;
