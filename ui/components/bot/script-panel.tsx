@@ -116,11 +116,13 @@ export function ScriptPanel() {
 
 	return <div className="grid gap-4">
 		<Card>
-			<CardHeader className="pb-3">
-				<CardTitle className="flex items-center gap-2 text-base"><FileCode className="size-4" />Sigil 脚本</CardTitle>
-				<CardDescription>
-					直接编辑 <code className="rounded bg-muted px-1">{dir || 'bots/'}</code> 下的脚本；保存后点「重启运行时」生效。同一会话的消息严格串行，不同会话并发。
-				</CardDescription>
+			<CardHeader>
+				<div className="grid gap-0.5">
+					<CardTitle className="flex items-center gap-2 whitespace-nowrap"><FileCode className="size-4 shrink-0" />Sigil 脚本</CardTitle>
+					<CardDescription>
+						直接编辑 <code className="rounded bg-muted px-1">{dir || 'bots/'}</code> 下的脚本；保存后点「重启运行时」生效。同一会话的消息严格串行，不同会话并发。
+					</CardDescription>
+				</div>
 			</CardHeader>
 			<CardContent className="grid gap-3">
 				<div className="flex flex-wrap items-center gap-2">
