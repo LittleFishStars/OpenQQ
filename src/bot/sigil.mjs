@@ -1,72 +1,137 @@
-// Sigil 运行时：把 OpenQQ 的消息投递给 Sigil 脚本进程，把脚本里的 @导出 落成 QQ 动作。
+// Sigil 运行时：把 OpenQQ 的消息投递给 Sigil 脚本进程，并把脚本里的 @导出 落成真实能力。
 //
 // 协议（见 Sigil 的 docs/runtime.md）：
-//   → stdin  {"event":"message","token":"g:123","args":["g:123","文本",10001,"昵称"]}
-//   ← stdout {"rpc":"send","args":["g:123","回复文本"]}
-//            {"log":"..."} / {"error":"..."}
+//   → stdin  {"event":"get_message","token":"g:123","args":[文本,昵称,QQ号,消息ID,是否群,群号,是否被at]}
+//   ← stdout {"rpc":"ai","id":1,"args":["..."]}         脚本调用导出
+//   → stdin  {"result":1,"value":"..."}                 宿主回包（失败用 {"result":1,"error":"..."}）
 //
-// token 用会话键（g:群号 / p:用户号）：同一会话严格串行，不同会话并发。
+// 脚本可用的导出（仅这些）：
+//   @ai(内容) -> 文本
+//   @memory.set(key, value) / @memory.get(key) -> 文本 / @memory.forget(key) / @memory.clear()
+//   @chat.save(消息ID) / @chat.remove(消息ID) / @chat.summary() -> 文本
+//   @send(群号或QQ号, "group"|"private", 内容, 是否引用, 引用消息ID, 是否at, at的QQ号)
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { normalizeEvent } from './trigger.mjs';
 
 const MAX_LINE = 1 << 20;
+const MAX_CONTENT = 4000;
 
-/** 把 "g:123" / "p:456" 解析成 OneBot 发送目标 */
-function parseTarget(target) {
+/** 把 "g:123" / "p:456" 或数字解析成发送目标 */
+function parseTarget(target, type) {
 	const text = String(target ?? '');
 	const match = /^([gp]):(\d+)$/.exec(text);
-	if (!match) return null;
-	const id = Number(match[2]);
+	if (match) {
+		const id = Number(match[2]);
+		return Number.isSafeInteger(id) && id > 0 ? { group: match[1] === 'g', id } : null;
+	}
+	const id = Number(text);
 	if (!Number.isSafeInteger(id) || id <= 0) return null;
-	return match[1] === 'g' ? { type: 'group', id } : { type: 'private', id };
+	return { group: type === undefined ? true : type === 'group' || type === 'g' || type === true, id };
 }
 
-export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, interpreter = 'sigil-cpp', cwd }) {
+export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, interpreter = 'sigil-cpp', cwd, botId = null, engine = null }) {
 	let child = null;
 	let buffer = '';
 	let stopping = false;
-	const stats = { events: 0, rpcs: 0, errors: 0, sent: 0 };
+	const stats = { events: 0, rpcs: 0, errors: 0, sent: 0, ai: 0 };
+	// 最近消息缓存：chat.save 需要按消息 ID 取回内容
+	const recent = new Map();
+	// 会话上下文：token → 这条会话的聊天类型/群号/发送者，RPC 靠它确定上下文
+	const chats = new Map();
+
+	const emit = line => { try { child?.stdin.write(JSON.stringify(line) + '\n'); } catch { /* 进程已退出 */ } };
+
+	function reply(id, value) { if (id !== undefined) emit({ result: id, value }); }
+	function fail(id, message) { if (id !== undefined) emit({ result: id, error: String(message) }); }
+
+	async function answer(message) {
+		const name = String(message.rpc ?? '');
+		const args = Array.isArray(message.args) ? message.args : [];
+		const chatKey = String(message.token ?? message.chatKey ?? '');
+		const ctx = chats.get(chatKey) ?? null;
+		try {
+			if (name === 'ai') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot，无法调用 AI');
+				stats.ai++;
+				const prompt = String(args[0] ?? '');
+				const value = await engine.ask({
+					botId, chatKey, chatType: ctx?.chatType ?? 'private', chatId: ctx?.chatId ?? 0,
+					nickname: ctx?.nickname ?? '', userId: ctx?.userId ?? 0, prompt, remember: true,
+				});
+				return reply(message.id, value);
+			}
+			if (name === 'memory.set') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				if (typeof args[0] !== 'string' || !args[0].trim()) throw new Error('记忆名称不能为空');
+				engine.memoryOf(botId).setNote('bot', '', args[0].trim(), String(args[1] ?? ''));
+				return reply(message.id, null);
+			}
+			if (name === 'memory.get') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				return reply(message.id, engine.memoryOf(botId).getNote('bot', '', String(args[0] ?? '')));
+			}
+			if (name === 'memory.forget') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				engine.memoryOf(botId).deleteNote('bot', '', String(args[0] ?? ''));
+				return reply(message.id, null);
+			}
+			if (name === 'memory.clear') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				engine.memoryOf(botId).clearChat(chatKey);
+				return reply(message.id, null);
+			}
+			if (name === 'chat.save') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				const messageId = String(args[0] ?? '');
+				const cached = recent.get(messageId);
+				if (!cached) throw new Error(`没有见过消息 ${messageId}，无法保存`);
+				engine.rememberMessage({ botId, chatKey: cached.chatKey, messageId, text: cached.text, nickname: cached.nickname });
+				return reply(message.id, null);
+			}
+			if (name === 'chat.remove') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				const removed = engine.forgetMessage({ botId, chatKey, messageId: String(args[0] ?? '') });
+				return reply(message.id, removed);
+			}
+			if (name === 'chat.summary') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				return reply(message.id, await engine.chatSummary({ botId, chatKey }));
+			}
+			if (name === 'send') {
+				const target = parseTarget(args[0], args[1]);
+				if (!target) throw new Error(`发送目标无效：${args[0]}`);
+				const body = String(args[2] ?? '').slice(0, MAX_CONTENT);
+				if (!body && args[5] !== true) throw new Error('消息内容不能为空');
+				const segments = [];
+				if (args[3] === true && args[4]) segments.push({ type: 'reply', data: { id: String(args[4]) } });
+				if (args[5] === true && target.group && args[6]) segments.push({ type: 'at', data: { qq: String(args[6]) } });
+				if (body) segments.push({ type: 'text', data: { text: segments.some(s => s.type === 'at') ? ' ' + body : body } });
+				const params = target.group
+					? { group_id: target.id, message: segments }
+					: { user_id: target.id, message: segments };
+				const response = await dispatch({ action: target.group ? 'send_group_msg' : 'send_private_msg', params });
+				if (response?.status !== 'ok') throw new Error(`发送失败：${response?.message ?? response?.retcode ?? '未知原因'}`);
+				stats.sent++;
+				return reply(message.id, null);
+			}
+			throw new Error(`未实现的导出 @${name}`);
+		} catch (error) {
+			stats.errors++;
+			log({ type: 'sigil', level: 'warn', message: `@${name} 失败：${error?.message ?? error}` });
+			fail(message.id, error?.message ?? String(error));
+		}
+	}
 
 	function handleLine(line) {
 		if (!line.trim()) return;
 		let message;
-		try { message = JSON.parse(line); } catch (error) { log({ type: 'sigil', level: 'warn', message: `无法解析输出：${line.slice(0, 200)}` }); return; }
-		if (typeof message.error === 'string') {
-			stats.errors++;
-			log({ type: 'sigil', level: 'error', message: `脚本错误：${message.error}` });
-			return;
-		}
-		if (typeof message.log === 'string') {
-			log({ type: 'sigil', level: 'info', message: message.log });
-			return;
-		}
+		try { message = JSON.parse(line); } catch { log({ type: 'sigil', level: 'warn', message: `无法解析输出：${line.slice(0, 200)}` }); return; }
+		if (typeof message.error === 'string') { stats.errors++; log({ type: 'sigil', level: 'error', message: `脚本错误：${message.error}` }); return; }
+		if (typeof message.log === 'string') { log({ type: 'sigil', level: 'info', message: message.log }); return; }
 		if (typeof message.rpc !== 'string') return;
 		stats.rpcs++;
-		void callRpc(message.rpc, Array.isArray(message.args) ? message.args : []);
-	}
-
-	async function callRpc(name, args) {
-		try {
-			if (name === 'send' || name === 'reply') {
-				const target = parseTarget(args[0]);
-				const text = String(args[1] ?? '');
-				if (!target || !text) { log({ type: 'sigil', level: 'warn', message: `@${name} 参数不对：${JSON.stringify(args).slice(0, 200)}` }); return; }
-				const params = target.type === 'group'
-					? { group_id: target.id, message: [{ type: 'text', data: { text } }] }
-					: { user_id: target.id, message: [{ type: 'text', data: { text } }] };
-				const response = await dispatch({ action: target.type === 'group' ? 'send_group_msg' : 'send_private_msg', params });
-				if (response?.status !== 'ok') log({ type: 'sigil', level: 'warn', message: `发送失败：${response?.message ?? response?.retcode ?? '未知原因'}` });
-				else stats.sent++;
-				return;
-			}
-			if (name === 'log') { log({ type: 'sigil', level: 'info', message: args.map(String).join(' ') }); return; }
-			log({ type: 'sigil', level: 'warn', message: `脚本调用了未实现的 @${name}` });
-			stats.errors++;
-		} catch (error) {
-			stats.errors++;
-			log({ type: 'sigil', level: 'error', message: `处理 @${name} 失败：${error?.message ?? error}` });
-		}
+		void answer(message);
 	}
 
 	return {
@@ -78,7 +143,7 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 			child.stdout.setEncoding('utf8');
 			child.stdout.on('data', chunk => {
 				buffer += chunk;
-				if (buffer.length > MAX_LINE) buffer = ''; // 防御异常超长输出
+				if (buffer.length > MAX_LINE) buffer = '';
 				let index;
 				while ((index = buffer.indexOf('\n')) >= 0) {
 					const line = buffer.slice(0, index);
@@ -94,18 +159,31 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 		},
 		/** 投递一条 OneBot 事件；只处理消息事件 */
 		deliver(raw) {
-			if (!child) return;
-			if (stopping) return;
+			if (!child || stopping) return;
 			const event = normalizeEvent(raw);
 			if (!event) return;
-			if (!event.text) return;
 			stats.events++;
+			chats.set(event.chatKey, { chatType: event.chat.type, chatId: event.chat.id, nickname: event.nickname, userId: event.userId });
+			if (chats.size > 500) chats.delete(chats.keys().next().value);
+			if (event.messageId) {
+				recent.set(event.messageId, { chatKey: event.chatKey, chatType: event.chat.type, chatId: event.chat.id, nickname: event.nickname, userId: event.userId, text: event.text });
+				if (recent.size > 200) recent.delete(recent.keys().next().value);
+			}
 			const payload = {
-				event: 'message',
+				event: 'get_message',
 				token: event.chatKey,
-				args: [event.chatKey, event.text, event.userId, event.nickname],
+				chatKey: event.chatKey,
+				args: [
+					event.text,
+					event.nickname,
+					event.userId,
+					event.messageId,
+					event.chat.type === 'group',
+					event.chat.type === 'group' ? event.chat.id : 0,
+					event.atSelf,
+				],
 			};
-			child.stdin.write(JSON.stringify(payload) + '\n');
+			emit(payload);
 		},
 		stop() {
 			if (!child) return;
@@ -114,6 +192,6 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 			const timer = setTimeout(() => { child?.kill('SIGKILL'); }, 3000);
 			child.once('exit', () => clearTimeout(timer));
 		},
-		status: () => ({ running: Boolean(child), script: scriptPath, ...stats }),
+		status: () => ({ running: Boolean(child), script: scriptPath, botId, ...stats }),
 	};
 }

@@ -58,7 +58,9 @@ export function createMemory({ file, limits: overrides = {}, now = Date.now, sav
       const chat = { summary: text(value.summary, limits.summaryChars), turns: [], notes: new Map(), updatedAt: Number.isFinite(value.updatedAt) ? value.updatedAt : 0 };
       for (const turn of Array.isArray(value.turns) ? value.turns.slice(-limits.hardTurns) : []) {
         if (turn && (turn.r === 'u' || turn.r === 'a') && typeof turn.t === 'string') {
-          chat.turns.push({ r: turn.r, n: text(turn.n, 40), t: turn.t.slice(0, limits.turnChars), ts: Number.isFinite(turn.ts) ? turn.ts : 0 });
+          const entry = { r: turn.r, n: text(turn.n, 40), t: turn.t.slice(0, limits.turnChars), ts: Number.isFinite(turn.ts) ? turn.ts : 0 };
+          if (typeof turn.id === 'string' && turn.id) entry.id = turn.id.slice(0, 64);
+          chat.turns.push(entry);
         }
       }
       readNotes(value.notes, chat.notes);
@@ -129,12 +131,31 @@ export function createMemory({ file, limits: overrides = {}, now = Date.now, sav
       const chat = chatFor(chatKey);
       for (const turn of turns) {
         const body = text(turn.text, limits.turnChars).trim();
-        if (body) chat.turns.push({ r: turn.role === 'user' ? 'u' : 'a', n: turn.role === 'user' ? text(turn.name, 40) : '', t: body, ts: now() });
+        if (!body) continue;
+        const entry = { r: turn.role === 'user' ? 'u' : 'a', n: turn.role === 'user' ? text(turn.name, 40) : '', t: body, ts: now() };
+        if (typeof turn.id === 'string' && turn.id) entry.id = turn.id.slice(0, 64);
+        chat.turns.push(entry);
       }
       // 兜底：就算没人调用 compact，原文也不会无限增长。
       if (chat.turns.length > limits.hardTurns) foldRule(chat, chat.turns.length - limits.keepTurns);
       chat.updatedAt = now();
       touch();
+    },
+    /** 按消息 ID 删除一条已保存的对话（chat.remove）。返回是否删掉。 */
+    removeTurn(chatKey, messageId) {
+      const chat = chats.get(chatKey);
+      if (!chat || typeof messageId !== 'string' || !messageId) return false;
+      const index = chat.turns.findIndex(turn => turn.id === messageId);
+      if (index < 0) return false;
+      chat.turns.splice(index, 1);
+      chat.updatedAt = now();
+      touch();
+      return true;
+    },
+    /** 该消息是否已经在记忆里（chat.save 用来避免重复保存）。 */
+    hasTurn(chatKey, messageId) {
+      const chat = chats.get(chatKey);
+      return Boolean(chat && typeof messageId === 'string' && chat.turns.some(turn => turn.id === messageId));
     },
     needsCompaction(chatKey) { return (chats.get(chatKey)?.turns.length ?? 0) > limits.softTurns; },
     /** 原文超过 softTurns 时，把最旧的折进摘要，只留 keepTurns 条。summarizer 可选，失败时回退到规则摘要。 */

@@ -79,12 +79,21 @@ function startSigil(config) {
   if (!config?.sigil?.enabled) return { running: false, message: '配置里未启用 sigil' };
   sigilRuntime?.stop();
   const scriptPath = resolve(projectDir, config.sigil.script);
+  // 脚本需要一个 Bot 身份来复用「人设 + 记忆 + AI 设置」；未指定时用/建一个「脚本 Bot」。
+  let botId = config.sigil.bot;
+  if (!botId) {
+    const existing = botStore.list().find(item => item.name === '脚本 Bot');
+    botId = existing?.id ?? botStore.create({ name: '脚本 Bot' }).id;
+    out.log('info', `Sigil 使用 Bot「脚本 Bot」（${botId}）的人设与记忆`);
+  }
   sigilRuntime = createSigilRuntime({
     dispatch: request => botDispatch(request),
     log: sigilLog,
     scriptPath,
     interpreter: config.sigil.interpreter || 'sigil-cpp',
     cwd: projectDir,
+    engine: botEngine,
+    botId,
   });
   sigilRuntime.start();
   return { running: sigilRuntime.running, script: scriptPath };
