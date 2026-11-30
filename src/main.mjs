@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, renameSync, readFileSync, createWriteStream } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync, renameSync, readFileSync, createWriteStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, resolve } from 'node:path';
@@ -65,7 +65,7 @@ const botStore = createBotStore({ dir: join(dataDir, 'bot') });
 const botAI = createAIClient({ settings: () => botStore.readAi() });
 const botEngine = createBotEngine({ store: botStore, ai: botAI, dispatch: request => botDispatch(request), log: entry => botLog(entry) });
 // Sigil 脚本运行时：配置里启用后才会 spawn 解释器进程；消息与图形化 Bot 并行分发。
-let sigilRuntime = null;
+const sigilRuntimes = new Map(); // botId → runtime
 function sigilLog(entry) {
   const level = entry.level === 'error' ? 'error' : entry.level === 'warn' ? 'warn' : 'info';
   if (entry.level !== 'debug') out.log(level, `[Sigil] ${entry.message}`);
@@ -73,35 +73,61 @@ function sigilLog(entry) {
 }
 // 生图客户端只有一个：WebUI 的生图页和 OneBot 的 generate_image 动作共用它，所以同一时间只会有一个生成任务。
 const botImage = createImageClient({ settings: () => botStore.readImage() });
-const botScripts = createScriptStore({ dir: join(projectDir, 'bots') });
-/** 启动（或重启）Sigil 运行时：WebUI 改完脚本可以点「重启运行时」让它生效。 */
-function startSigil(config) {
-  if (!config?.sigil?.enabled) return { running: false, message: '配置里未启用 sigil' };
-  sigilRuntime?.stop();
-  const scriptPath = resolve(projectDir, config.sigil.script);
-  // 脚本需要一个 Bot 身份来复用「人设 + 记忆 + AI 设置」；未指定时用/建一个「脚本 Bot」。
-  let botId = config.sigil.bot;
-  if (!botId) {
-    const existing = botStore.list().find(item => item.name === '脚本 Bot');
-    botId = existing?.id ?? botStore.create({ name: '脚本 Bot' }).id;
-    out.log('info', `Sigil 使用 Bot「脚本 Bot」（${botId}）的人设与记忆`);
-  }
-  sigilRuntime = createSigilRuntime({
+const botScripts = createScriptStore({ dirFor: id => join(dataDir, 'bot', 'bots', id, 'scripts') });
+/** Bot 的脚本目录：data/bot/bots/<id>/scripts */
+function scriptsDirFor(botId) {
+  return join(dataDir, 'bot', 'bots', botId, 'scripts');
+}
+
+/** 取这个 Bot 的第一个脚本文件（.sig），没有就返回 null */
+function scriptOf(botId) {
+  const dir = scriptsDirFor(botId);
+  try {
+    const first = readdirSync(dir).find(name => name.endsWith('.sig'));
+    return first ? join(dir, first) : null;
+  } catch { return null; }
+}
+
+/** 启动（或重启）某个 Bot 的 Sigil 运行时：脚本归这个 Bot，人设/记忆都用它自己的。 */
+function startSigilFor(botId) {
+  if (!savedConfig?.sigil?.enabled) return { botId, running: false, message: '配置里未启用 sigil' };
+  sigilRuntimes.get(botId)?.stop();
+  sigilRuntimes.delete(botId);
+  const bot = botStore.get(botId);
+  if (!bot) return { botId, running: false, message: 'Bot 不存在' };
+  if (!bot.enabled) return { botId, running: false, message: 'Bot 未启用' };
+  const scriptPath = scriptOf(botId);
+  if (!scriptPath) return { botId, running: false, message: '这个 Bot 还没有脚本' };
+  const runtime = createSigilRuntime({
     dispatch: request => botDispatch(request),
     log: sigilLog,
     scriptPath,
-    interpreter: config.sigil.interpreter || 'sigil-cpp',
+    interpreter: savedConfig.sigil.interpreter || 'sigil-cpp',
     cwd: projectDir,
     engine: botEngine,
     botId,
   });
-  sigilRuntime.start();
-  return { running: sigilRuntime.running, script: scriptPath };
+  runtime.start();
+  sigilRuntimes.set(botId, runtime);
+  return { botId, running: runtime.running, script: scriptPath };
 }
+
+/** 为所有「已启用且带脚本」的 Bot 拉起运行时 */
+function startAllSigil() {
+  for (const bot of botStore.live()) {
+    if (!bot.enabled) continue;
+    const dir = scriptsDirFor(bot.id);
+    if (!existsSync(dir)) continue;
+    const info = startSigilFor(bot.id);
+    if (info.running) out.log('info', `Sigil 已启动（${bot.name}）：${info.script}`);
+  }
+}
+
 const botApi = createBotApi({
   store: botStore, engine: botEngine, ai: botAI, image: botImage,
   scripts: botScripts,
-  restartSigil: () => startSigil(savedConfig),
+  restartSigilFor: botId => startSigilFor(botId),
+  sigilStatus: botId => sigilRuntimes.get(botId)?.status() ?? { running: false },
 });
 for (const item of botStore.skipped) out.log('warn', `Bot ${item.id} 无法载入：${item.error}`);
 
@@ -159,11 +185,8 @@ async function start(qq, config, existingWebUI) {
     webui = existingWebUI ?? await configurationWebUI(config, true);
     webui.setDispatch(request => execute(request, 'webui'));
     botDispatch = request => execute(request, 'bot');
-    // Sigil 脚本 Bot：配置启用时拉起 sigil-cpp --serve
-    if (config.sigil?.enabled && !sigilRuntime) {
-      const info = startSigil(config);
-      if (info.running) out.log('info', `Sigil Bot 已启用：${info.script}`);
-    }
+    // Sigil 脚本 Bot：为每个「已启用且有脚本」的 Bot 拉起 sigil-cpp --serve
+    if (config.sigil?.enabled && sigilRuntimes.size === 0) startAllSigil();
     // 只有出错或被限流的运行才进入事件流/终端；成功的运行记录在 WebUI 的 Bot 页面里查看。
     botLog = entry => {
       if (entry.status === 'ok') return;
@@ -211,7 +234,7 @@ async function start(qq, config, existingWebUI) {
           // 同步历史消息期间不让 Bot 回复，避免对旧消息做出反应。
           if (current.phase === 'session_ready' && !current.syncing) {
             botEngine.handleEvent(converted).catch(() => {});
-            sigilRuntime?.deliver(converted);
+            for (const runtime of sigilRuntimes.values()) runtime.deliver(converted);
           }
         }
       } else {
@@ -281,8 +304,8 @@ async function start(qq, config, existingWebUI) {
     driver.unref();
     botDispatch = async () => ({ status: 'failed', retcode: 1502, data: null, message: 'QQ 尚未就绪' });
     botLog = () => {};
-    sigilRuntime?.stop();
-    sigilRuntime = null;
+    for (const runtime of sigilRuntimes.values()) runtime.stop();
+    sigilRuntimes.clear();
     await channel.close();
     convert.flush();
     await network.close();

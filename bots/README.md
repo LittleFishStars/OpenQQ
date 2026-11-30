@@ -1,19 +1,27 @@
-# bots/ — Sigil 脚本 Bot
+# bots/ — Sigil 脚本模板
 
-`src/bot/sigil.mjs` 会把 QQ 消息投递给这里的脚本（`sigil-cpp --serve 脚本`），
-并把脚本里的 `@导出` 落成真实能力。
+正式脚本放在**每个 Bot 自己的目录**：
 
-## 开启方式
-
-在 `config/openqq.json` 里加：
-
-```json
-"sigil": { "enabled": true, "script": "bots/hello.sig", "interpreter": "sigil-cpp" }
+```
+data/bot/bots/<botId>/scripts/<名字>.sig
 ```
 
-- `script`：相对于项目根目录的 `.sig` 路径
-- `interpreter`：解释器命令（默认走 `PATH`，也可写绝对路径）
-- `bot`：可选，脚本借用哪个 Bot 的人设/记忆/AI 设置；不写则自动使用（或创建）名为「脚本 Bot」的 Bot
+所以脚本属于那个 Bot：它调用 `@ai`、读取/写入记忆时，用的就是这个 Bot 的人设、记忆与 AI 设置；
+删除 Bot 时脚本跟着一起消失。
+
+## 怎么加脚本
+
+方式一：WebUI → Bot 编程 → 选中 Bot → **脚本** tab → 上传或直接写 → 保存 →「重启运行时」。
+
+方式二：把本目录的 `.sig` 复制到 `data/bot/bots/<botId>/scripts/`，然后在脚本 tab 里点「重启运行时」。
+
+开启总开关（`config/openqq.json`）：
+
+```json
+"sigil": { "enabled": true, "interpreter": "sigil-cpp" }
+```
+
+运行时只会为**已启用且带脚本**的 Bot 启动；Bot 没启用或没有 `.sig` 都不会跑。
 
 ## 脚本能用的全部外部接口
 
@@ -33,13 +41,11 @@ when @get_message(text, nick, qq, msgId, isGroup, groupId, atSelf) { ... };
 | `groupId` | 群号（私聊为 0） |
 | `atSelf` | 是否 @ 了机器人 |
 
-会话键（发消息用）：群聊 `f'g:{groupId}'`，私聊 `f'p:{qq}'`。
-
 ### 函数
 
 | 调用 | 说明 |
 | --- | --- |
-| `@ai(内容)` | 用该 Bot 的人设 + 记忆调用 AI，返回回复文本 |
+| `@ai(内容)` | 用这个 Bot 的人设 + 记忆调用 AI，返回回复文本 |
 | `@memory.set(key, value)` | 写一条 Bot 级笔记 |
 | `@memory.get(key)` | 读一条笔记（没有返回空串） |
 | `@memory.forget(key)` | 删一条笔记 |
@@ -47,9 +53,9 @@ when @get_message(text, nick, qq, msgId, isGroup, groupId, atSelf) { ... };
 | `@chat.save(msgId)` | 把这条消息存进当前会话记忆（之后 AI 能看到） |
 | `@chat.remove(msgId)` | 从会话记忆里删掉这条消息 |
 | `@chat.summary()` | 当前会话的摘要（必要时先折叠一次） |
-| `@send(目标, 类型, 内容, 是否引用, 引用消息ID, 是否at, at的QQ号)` | 发消息。目标为群号/QQ号；类型 `'group'` / `'private'` |
+| `@send(目标, 类型, 内容, 是否引用, 引用消息ID, 是否at, at的QQ号)` | 发消息；目标为群号/QQ号，类型 `'group'` / `'private'` |
 
 ## 并发语义
 
-解释器按 token（这里就是会话键）分道：**同一会话严格串行**，**不同会话并发**。
+解释器按 token（会话键）分道：**同一会话严格串行**，**不同会话并发**。
 脚本里的全局变量已自动加锁，局部变量每线程独立。

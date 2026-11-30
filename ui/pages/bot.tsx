@@ -188,7 +188,7 @@ export default function BotPage() {
             <TabsTrigger value="test"><FlaskConical />测试</TabsTrigger>
           </TabsList>
           <TabsContent value="blocks" className="outline-none"><BlocksPanel bot={bot.data} /></TabsContent>
-          <TabsContent value="script" className="outline-none"><ScriptPanel /></TabsContent>
+          <TabsContent value="script" className="outline-none"><ScriptPanel botId={bot.data.id} /></TabsContent>
           <TabsContent value="persona" className="outline-none"><PersonaPanel bot={bot.data} presets={data.presets} /></TabsContent>
           <TabsContent value="memory" className="outline-none"><MemoryPanel bot={bot.data} /></TabsContent>
           <TabsContent value="rules" className="outline-none"><RulesPanel bot={bot.data} /></TabsContent>

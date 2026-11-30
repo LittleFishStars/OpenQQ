@@ -15,7 +15,7 @@ interface ListResult { scripts: ScriptItem[]; dir?: string }
 
 const headerFor = (name: string) => name.replace(/\.sig$/, '.sigh');
 
-export function ScriptPanel() {
+export function ScriptPanel({ botId }: { botId: string }) {
 	const [items, setItems] = useState<ScriptItem[] | null>(null);
 	const [dir, setDir] = useState<string>('');
 	const [current, setCurrent] = useState<string>('');
@@ -29,7 +29,7 @@ export function ScriptPanel() {
 
 	async function loadList(select?: string) {
 		try {
-			const result = await request<ListResult>('/api/bot/sigil/scripts');
+			const result = await request<ListResult>(`/api/bot/bots/${botId}/scripts`);
 			setItems(result.scripts);
 			setDir(result.dir ?? '');
 			const first = select ?? result.scripts.find(item => item.kind === 'script')?.name ?? result.scripts[0]?.name ?? '';
@@ -42,7 +42,7 @@ export function ScriptPanel() {
 	async function loadScript(name: string) {
 		if (!name) { setCurrent(''); setContent(''); setOriginal(''); return; }
 		try {
-			const file = await request<ScriptFile>(`/api/bot/sigil/script?name=${encodeURIComponent(name)}`);
+			const file = await request<ScriptFile>(`/api/bot/bots/${botId}/script?name=${encodeURIComponent(name)}`);
 			setCurrent(file.name);
 			setContent(file.content);
 			setOriginal(file.content);
@@ -54,7 +54,7 @@ export function ScriptPanel() {
 		if (!current) return;
 		setBusy(true);
 		try {
-			const file = await request<ScriptFile>('/api/bot/sigil/script', { name: current, content });
+			const file = await request<ScriptFile>(`/api/bot/bots/${botId}/script`, { name: current, content });
 			setOriginal(file.content);
 			toast.success('已保存', '点「重启运行时」让新脚本生效');
 		} catch (error) { toast.error('保存失败', (error as Error).message); }
@@ -63,7 +63,7 @@ export function ScriptPanel() {
 	async function restart() {
 		setBusy(true);
 		try {
-			const result = await request<{ running?: boolean; script?: string; message?: string }>('/api/bot/sigil/restart', {});
+			const result = await request<{ running?: boolean; script?: string; message?: string }>(`/api/bot/bots/${botId}/script/restart`, {});
 			setRuntime(result);
 			if (result.running) toast.success('运行时已重启', result.script ?? '');
 			else toast.error('未能启动', result.message ?? '检查配置里的 sigil 段');
@@ -81,7 +81,7 @@ export function ScriptPanel() {
 			setContent(text);
 			setOriginal(text);
 			try {
-				await request<ScriptFile>('/api/bot/sigil/script', { name: target, content: text });
+				await request<ScriptFile>(`/api/bot/bots/${botId}/script`, { name: target, content: text });
 				await loadList(target);
 				toast.success('已上传', `${target} → ${dir || 'bots/'}`);
 			} catch (error) { toast.error('上传失败', (error as Error).message); }
@@ -91,7 +91,7 @@ export function ScriptPanel() {
 	async function downloadHeader() {
 		const name = headerFor(current);
 		try {
-			const file = await request<ScriptFile>(`/api/bot/sigil/script?name=${encodeURIComponent(name)}`);
+			const file = await request<ScriptFile>(`/api/bot/bots/${botId}/script?name=${encodeURIComponent(name)}`);
 			const blob = new Blob([file.content], { type: 'text/plain;charset=utf-8' });
 			const url = URL.createObjectURL(blob);
 			const link = document.createElement('a');
@@ -120,7 +120,7 @@ export function ScriptPanel() {
 				<div className="grid gap-0.5">
 					<CardTitle className="flex items-center gap-2 whitespace-nowrap"><FileCode className="size-4 shrink-0" />Sigil 脚本</CardTitle>
 					<CardDescription>
-						直接编辑 <code className="rounded bg-muted px-1">{dir || 'bots/'}</code> 下的脚本；保存后点「重启运行时」生效。同一会话的消息严格串行，不同会话并发。
+							这里是这个 Bot 自己的脚本，保存后点「重启运行时」生效。脚本调用 @ai 和记忆时，用的就是这个 Bot 的人设、记忆与 AI 设置。
 					</CardDescription>
 				</div>
 			</CardHeader>

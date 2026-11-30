@@ -14,7 +14,7 @@ export class ApiError extends Error {
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function createBotApi({ store, engine, ai, image = createImageClient({ settings: () => store.readImage() }), scripts = null, restartSigil = null }) {
+export function createBotApi({ store, engine, ai, image = createImageClient({ settings: () => store.readImage() }), scripts = null, restartSigilFor = null, sigilStatus = null }) {
   function summary(bot) {
     let hats = 0;
     try { hats = compileProgram(bot.program).hats.length; } catch { /* 摘要里不显示错误 */ }
@@ -49,23 +49,6 @@ export function createBotApi({ store, engine, ai, image = createImageClient({ se
   }
 
   const routes = {
-    // ---- Sigil 脚本（WebUI「脚本」页）----
-    'GET /api/bot/sigil/scripts': () => {
-      if (!scripts) throw new ApiError('脚本目录未启用', 404);
-      return { scripts: scripts.list(), dir: scripts.dir };
-    },
-    'GET /api/bot/sigil/script': ({ query }) => {
-      if (!scripts) throw new ApiError('脚本目录未启用', 404);
-      return scripts.read(query.get('name') ?? '');
-    },
-    'POST /api/bot/sigil/script': ({ body }) => {
-      if (!scripts) throw new ApiError('脚本目录未启用', 404);
-      return scripts.write(body.name, body.content);
-    },
-    'POST /api/bot/sigil/restart': async () => {
-      if (!restartSigil) throw new ApiError('Sigil 运行时未启用', 404);
-      return restartSigil();
-    },
     'GET /api/bot/image': () => ({ ...publicImageSettings(store.readImage()), limits: imageLimits }),
     'POST /api/bot/image': ({ body }) => {
       store.writeImage(mergeImageSettings(store.readImage(), body));
@@ -136,6 +119,26 @@ export function createBotApi({ store, engine, ai, image = createImageClient({ se
       return { key, summary: memory.summary(key), turns: memory.recent(key, memory.limits.hardTurns), notes: memory.notesFor(key).slice(memory.notesFor('').length) };
     },
     'GET memory/export': ({ bot }) => engine.memoryOf(bot.id).exportData({ bot: { id: bot.id, name: bot.name } }),
+    // ---- Sigil 脚本（Bot 页「脚本」tab）：脚本归属这个 Bot ----
+    'GET scripts': ({ bot }) => {
+      if (!scripts) throw new ApiError('脚本目录未启用', 404);
+      return { botId: bot.id, ...scripts.list(bot.id) };
+    },
+    'GET script': ({ bot, query }) => {
+      if (!scripts) throw new ApiError('脚本目录未启用', 404);
+      return scripts.read(bot.id, query.get('name') ?? '');
+    },
+    'POST script': ({ bot, body }) => {
+      if (!scripts) throw new ApiError('脚本目录未启用', 404);
+      const saved = scripts.write(bot.id, body.name, body.content);
+      restartSigilFor?.(bot.id);
+      return saved;
+    },
+    'POST script/restart': ({ bot }) => {
+      if (!restartSigilFor) throw new ApiError('Sigil 运行时未启用', 404);
+      return restartSigilFor(bot.id);
+    },
+    'GET script/status': ({ bot }) => ({ botId: bot.id, ...(sigilStatus?.(bot.id) ?? { running: false }) }),
     'POST memory/clear': ({ bot, body }) => {
       const memory = engine.memoryOf(bot.id);
       if (body.scope === 'chat') {

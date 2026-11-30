@@ -17,7 +17,6 @@
   "httpPost": [],
   "sigil": {
     "enabled": false,
-    "script": "bots/hello.sig",
     "interpreter": "sigil-cpp"
   }
 }
