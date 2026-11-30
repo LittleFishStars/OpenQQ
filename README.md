@@ -20,7 +20,8 @@ Windows x64 与 Linux（x64 / arm64）QQ NT 的 OneBot v11 桥接，同时支持
 - 开发者生态：内置 TypeScript 友好的 ESM SDK（`src/sdk.mjs` + `src/sdk.d.ts`，支持 HTTP/WS 与链式 `MessageBuilder`）、统一动作清单（`src/action-catalog.mjs`）以及带安全策略的 stdio MCP Server（`npm run mcp`）。
 - WebUI：默认只监听 `127.0.0.1`（容器内可通过 `--web-host 0.0.0.0` 配合本机端口映射），每次启动生成临时访问密钥。有配置向导（`/setup`）和控制台：概览（会话、吞吐、连接状态）、按会话收发消息、事件流、OneBot 动作调试、运行日志，以及账号、连接和设置管理。
 - AI 生图：控制台的「AI 生图」页调用 OpenAI 兼容的 `/images/generations` 接口（默认 `api.zelix.asia`，Key 旁有「点击获取 KEY」按钮），预览并下载生成的图片，详见 [docs/bot.md](docs/bot.md)。
-- 图形化 Bot：在 WebUI 里像 Scratch 一样拖积木编制自己的 Bot（触发、条件、变量、发送消息、调用 AI、读写记忆），接入 OpenAI 兼容接口，每个 Bot 有独立的人设和记忆。「AI 接入」页顶部有一条可修改、可关闭的推广位（默认介绍 [zelix.asia](https://zelix.asia)），只显示在界面里，不会发到 QQ。详见 [docs/bot.md](docs/bot.md)。
+- 图形化 Bot：在 WebUI 里像 Scratch 一样拖积木编制自己的 Bot（触发、条件、变量、发送消息、调用 AI、读写记忆），接入 OpenAI 兼容接口，每个 Bot 有独立的人设和记忆。
+- 脚本 Bot（Sigil）：也可以用 [Sigil](https://github.com/LittleFishStars/Sigil)（符印语）写 `.sig` 脚本，OpenQQ 通过 `sigil-cpp --serve` 子进程投递消息、收集 `@send`；同一会话严格串行、不同会话并发，全局变量自动加锁。见 [bots/README.md](bots/README.md)。「AI 接入」页顶部有一条可修改、可关闭的推广位（默认介绍 [zelix.asia](https://zelix.asia)），只显示在界面里，不会发到 QQ。详见 [docs/bot.md](docs/bot.md)。
 - Docker：内置 [Dockerfile](Dockerfile) 与 [compose.yaml](compose.yaml)，通过 `Xvfb` + 可选 `noVNC` 支持无头扫码与滑块登录。
 - 终端：交互模式支持命令补全、历史记录和 `/verbose`、`/clear`、`/quit`；接管道或加 `--json` 时输出 OneBot 的 JSON Lines。
 

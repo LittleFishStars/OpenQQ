@@ -16,6 +16,8 @@ export function defaultConfig(detected = {}) {
     reverseWs: [],
     http: { enabled: false, host, port: 5700 },
     httpPost: [],
+    // Sigil 脚本 Bot：把消息投递给 sigil-cpp --serve 子进程（见 src/bot/sigil.mjs）
+    sigil: { enabled: false, script: 'bots/hello.sig', interpreter: 'sigil-cpp' },
   };
 }
 
@@ -54,6 +56,10 @@ export function validateConfig(value) {
     return { enabled: item.enabled, url: url.href, secret };
   });
   if (!value.ws.enabled && !reverseWs.some(item => item.enabled) && !http.enabled && !httpPost.some(item => item.enabled)) fail('请至少启用一种接入方式');
+  const sigil = value.sigil ?? { enabled: false, script: 'bots/hello.sig', interpreter: 'sigil-cpp' };
+  if (typeof sigil.enabled !== 'boolean') fail('sigil.enabled 必须是布尔值');
+  if (typeof sigil.script !== 'string' || !sigil.script.trim() || sigil.script.length > 1024) fail('sigil.script 路径无效');
+  if (typeof sigil.interpreter !== 'string' || !sigil.interpreter.trim() || sigil.interpreter.length > 1024) fail('sigil.interpreter 路径无效');
   if (value.heartbeatInterval !== undefined && (!Number.isInteger(value.heartbeatInterval) || value.heartbeatInterval < 1000 || value.heartbeatInterval > 600000)) {
     fail('heartbeatInterval 必须为 1000..600000 毫秒');
   }
@@ -72,6 +78,7 @@ export function validateConfig(value) {
     reverseWs,
     http: { enabled: http.enabled, host: http.host, port: http.port },
     httpPost,
+    sigil: { enabled: sigil.enabled, script: sigil.script, interpreter: sigil.interpreter },
     ...(value.heartbeatInterval !== undefined ? { heartbeatInterval: value.heartbeatInterval } : {}),
     ...(value.reconnectInterval !== undefined ? { reconnectInterval: value.reconnectInterval } : {}),
     ...(value.reportSelfMessage !== undefined ? { reportSelfMessage: value.reportSelfMessage } : {}),

@@ -14,5 +14,10 @@
     "host": "127.0.0.1",
     "port": 5700
   },
-  "httpPost": []
+  "httpPost": [],
+  "sigil": {
+    "enabled": false,
+    "script": "bots/hello.sig",
+    "interpreter": "sigil-cpp"
+  }
 }

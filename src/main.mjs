@@ -22,6 +22,7 @@ import { createAIClient } from './bot/ai.mjs';
 import { createImageClient } from './bot/image.mjs';
 import { createBotEngine } from './bot/engine.mjs';
 import { createBotApi } from './bot/api.mjs';
+import { createSigilRuntime } from './bot/sigil.mjs';
 
 const projectDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const runtimeDir = join(projectDir, '.runtime');
@@ -62,6 +63,13 @@ let botLog = () => {};
 const botStore = createBotStore({ dir: join(dataDir, 'bot') });
 const botAI = createAIClient({ settings: () => botStore.readAi() });
 const botEngine = createBotEngine({ store: botStore, ai: botAI, dispatch: request => botDispatch(request), log: entry => botLog(entry) });
+// Sigil 脚本运行时：配置里启用后才会 spawn 解释器进程；消息与图形化 Bot 并行分发。
+let sigilRuntime = null;
+function sigilLog(entry) {
+  const level = entry.level === 'error' ? 'error' : entry.level === 'warn' ? 'warn' : 'info';
+  if (entry.level !== 'debug') out.log(level, `[Sigil] ${entry.message}`);
+  webui?.publish('diagnostic', { type: 'sigil', ...entry });
+}
 // 生图客户端只有一个：WebUI 的生图页和 OneBot 的 generate_image 动作共用它，所以同一时间只会有一个生成任务。
 const botImage = createImageClient({ settings: () => botStore.readImage() });
 const botApi = createBotApi({ store: botStore, engine: botEngine, ai: botAI, image: botImage });
@@ -121,6 +129,19 @@ async function start(qq, config, existingWebUI) {
     webui = existingWebUI ?? await configurationWebUI(config, true);
     webui.setDispatch(request => execute(request, 'webui'));
     botDispatch = request => execute(request, 'bot');
+    // Sigil 脚本 Bot：配置启用时拉起 sigil-cpp --serve
+    if (config.sigil?.enabled && !sigilRuntime) {
+      const scriptPath = resolve(projectDir, config.sigil.script);
+      sigilRuntime = createSigilRuntime({
+        dispatch: request => botDispatch(request),
+        log: sigilLog,
+        scriptPath,
+        interpreter: config.sigil.interpreter || 'sigil-cpp',
+        cwd: projectDir,
+      });
+      sigilRuntime.start();
+      out.log('info', `Sigil Bot 已启用：${scriptPath}`);
+    }
     // 只有出错或被限流的运行才进入事件流/终端；成功的运行记录在 WebUI 的 Bot 页面里查看。
     botLog = entry => {
       if (entry.status === 'ok') return;
@@ -166,7 +187,10 @@ async function start(qq, config, existingWebUI) {
           webui.publish('event', converted);
           network.broadcast(converted);
           // 同步历史消息期间不让 Bot 回复，避免对旧消息做出反应。
-          if (current.phase === 'session_ready' && !current.syncing) botEngine.handleEvent(converted).catch(() => {});
+          if (current.phase === 'session_ready' && !current.syncing) {
+            botEngine.handleEvent(converted).catch(() => {});
+            sigilRuntime?.deliver(converted);
+          }
         }
       } else {
         webui.publish('diagnostic', event);
@@ -235,6 +259,8 @@ async function start(qq, config, existingWebUI) {
     driver.unref();
     botDispatch = async () => ({ status: 'failed', retcode: 1502, data: null, message: 'QQ 尚未就绪' });
     botLog = () => {};
+    sigilRuntime?.stop();
+    sigilRuntime = null;
     await channel.close();
     convert.flush();
     await network.close();

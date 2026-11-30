@@ -257,3 +257,28 @@ Docker：`compose.yaml` 已经把 `./docker-data/data` 挂载到容器的 `/app/
 `blocks.mjs` 里的测试会检查每个定义的占位符和参数一一对应；`compile.mjs` 会自动按定义校验新积木的字段，不需要额外改动。
 
 积木编辑器基于 [Blockly](https://developers.google.com/blockly)（Apache-2.0），打包成独立的 `web/blocks.js`，只在打开 Bot 页面时加载；所有脚本、样式和图片都由 OpenQQ 本地提供，不依赖任何 CDN，符合 WebUI 的内容安全策略。
+
+
+## Sigil 脚本 Bot
+
+除了图形化积木，OpenQQ 也支持用 **Sigil**（符印语）写文本脚本作为 Bot：
+
+```json
+// config/openqq.json
+"sigil": { "enabled": true, "script": "bots/hello.sig", "interpreter": "sigil-cpp" }
+```
+
+`src/bot/sigil.mjs` 会拉起 `sigil-cpp --serve <脚本>`，每收到一条消息就投递一个事件：
+
+```json
+{"event":"message","token":"g:12345","args":["g:12345","文本",10001,"昵称"]}
+```
+
+脚本里用 `when @message(chat, text, who, nick)` 接收，用 `@send(chat, text)` 发消息、`@log(text)` 记日志。
+
+- `token` 是会话键（`g:群号` / `p:用户号`）：**同一会话严格串行**（回复顺序不会乱），
+  **不同会话并发**（每会话一个线程）
+- 启动时只扫描注册声明与触发器，顶层普通语句不执行；`when @main` 作为初始化入口在主线程跑
+- 全局变量跨会话共享且**自动加锁**；局部变量每线程独立
+
+示例脚本见 [bots/hello.sig](../bots/hello.sig)，详细说明见 [bots/README.md](../bots/README.md)。
