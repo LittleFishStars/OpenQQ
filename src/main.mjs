@@ -69,7 +69,8 @@ const sigilRuntimes = new Map(); // botId → runtime
 function sigilLog(entry) {
   const level = entry.level === 'error' ? 'error' : entry.level === 'warn' ? 'warn' : 'info';
   if (entry.level !== 'debug') out.log(level, `[Sigil] ${entry.message}`);
-  webui?.publish('diagnostic', { type: 'sigil', ...entry });
+  // webui 可能在 Sigil 启动时还没就绪（声明在函数作用域里，未初始化时访问会抛错）
+  try { webui?.publish('diagnostic', { type: 'sigil', ...entry }); } catch { /* 忽略 */ }
 }
 // 生图客户端只有一个：WebUI 的生图页和 OneBot 的 generate_image 动作共用它，所以同一时间只会有一个生成任务。
 const botImage = createImageClient({ settings: () => botStore.readImage() });

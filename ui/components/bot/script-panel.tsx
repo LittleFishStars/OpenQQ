@@ -48,7 +48,11 @@ export function ScriptPanel({ botId }: { botId: string }) {
 			setOriginal(file.content);
 		} catch (error) { toast.error('打开脚本失败', (error as Error).message); }
 	}
-	useEffect(() => { void loadList(); }, []);
+	async function loadStatus() {
+		try { setRuntime(await request<{ running?: boolean; script?: string; events?: number }>(`/api/bot/bots/${botId}/script/status`)); }
+		catch { /* 状态接口不可用时保持默认 */ }
+	}
+	useEffect(() => { void loadList(); void loadStatus(); }, []);
 
 	async function save() {
 		if (!current) return;
@@ -65,6 +69,7 @@ export function ScriptPanel({ botId }: { botId: string }) {
 		try {
 			const result = await request<{ running?: boolean; script?: string; message?: string }>(`/api/bot/bots/${botId}/script/restart`, {});
 			setRuntime(result);
+			await loadStatus();
 			if (result.running) toast.success('运行时已重启', result.script ?? '');
 			else toast.error('未能启动', result.message ?? '检查配置里的 sigil 段');
 		} catch (error) { toast.error('重启失败', (error as Error).message); }

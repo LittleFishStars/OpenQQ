@@ -19,6 +19,7 @@ services:
       - ./docker-data/config:/app/config
       - ./docker-data/data:/app/data      # Bot programs, memories and the AI API key
       - ./docker-data/qq:/root/.config/QQ
+      - ./docker-data/sigil:/opt/sigil:ro  # Sigil 解释器（容器内编译产物）
     environment:
       TZ: Asia/Shanghai
       OPENQQ_WEB_HOST: "0.0.0.0"
