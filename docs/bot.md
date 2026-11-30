@@ -281,4 +281,17 @@ Docker：`compose.yaml` 已经把 `./docker-data/data` 挂载到容器的 `/app/
 - 启动时只扫描注册声明与触发器，顶层普通语句不执行；`when @main` 作为初始化入口在主线程跑
 - 全局变量跨会话共享且**自动加锁**；局部变量每线程独立
 
+#### 在 WebUI 里编辑脚本
+
+Bot 编程页新增「脚本」tab，可以直接管理 `bots/` 下的 `.sig` / `.sigh`：
+
+- **直接编辑**：选脚本 → 改内容 → 保存（原子写，不会写到一半被解释器读到）
+- **上传**：选择本地 `.sig` / `.sigh` 导入到 `bots/`
+- **下载头文件**：下载同名 `.sigh`；还没有时生成一份包含常用 `@导出` 声明的模板
+- **重启运行时**：让改过的脚本立即生效（不需要重启 OpenQQ）
+
+接口（都走 `/api/bot/sigil/*`）：`GET scripts` 列表、`GET script?name=` 读取、
+`POST script {name, content}` 保存、`POST restart` 重启。文件名白名单
+（字母/数字/中文/下划线/连字符 + `.sig`/`.sigh`），大小上限 256 KiB，拒绝路径穿越。
+
 示例脚本见 [bots/hello.sig](../bots/hello.sig)，详细说明见 [bots/README.md](../bots/README.md)。

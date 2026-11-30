@@ -14,7 +14,7 @@ export class ApiError extends Error {
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function createBotApi({ store, engine, ai, image = createImageClient({ settings: () => store.readImage() }) }) {
+export function createBotApi({ store, engine, ai, image = createImageClient({ settings: () => store.readImage() }), scripts = null, restartSigil = null }) {
   function summary(bot) {
     let hats = 0;
     try { hats = compileProgram(bot.program).hats.length; } catch { /* 摘要里不显示错误 */ }
@@ -49,6 +49,23 @@ export function createBotApi({ store, engine, ai, image = createImageClient({ se
   }
 
   const routes = {
+    // ---- Sigil 脚本（WebUI「脚本」页）----
+    'GET /api/bot/sigil/scripts': () => {
+      if (!scripts) throw new ApiError('脚本目录未启用', 404);
+      return { scripts: scripts.list(), dir: scripts.dir };
+    },
+    'GET /api/bot/sigil/script': ({ query }) => {
+      if (!scripts) throw new ApiError('脚本目录未启用', 404);
+      return scripts.read(query.get('name') ?? '');
+    },
+    'POST /api/bot/sigil/script': ({ body }) => {
+      if (!scripts) throw new ApiError('脚本目录未启用', 404);
+      return scripts.write(body.name, body.content);
+    },
+    'POST /api/bot/sigil/restart': async () => {
+      if (!restartSigil) throw new ApiError('Sigil 运行时未启用', 404);
+      return restartSigil();
+    },
     'GET /api/bot/image': () => ({ ...publicImageSettings(store.readImage()), limits: imageLimits }),
     'POST /api/bot/image': ({ body }) => {
       store.writeImage(mergeImageSettings(store.readImage(), body));

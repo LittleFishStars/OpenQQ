@@ -23,6 +23,7 @@ import { createImageClient } from './bot/image.mjs';
 import { createBotEngine } from './bot/engine.mjs';
 import { createBotApi } from './bot/api.mjs';
 import { createSigilRuntime } from './bot/sigil.mjs';
+import { createScriptStore } from './bot/scripts.mjs';
 
 const projectDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const runtimeDir = join(projectDir, '.runtime');
@@ -72,7 +73,27 @@ function sigilLog(entry) {
 }
 // 生图客户端只有一个：WebUI 的生图页和 OneBot 的 generate_image 动作共用它，所以同一时间只会有一个生成任务。
 const botImage = createImageClient({ settings: () => botStore.readImage() });
-const botApi = createBotApi({ store: botStore, engine: botEngine, ai: botAI, image: botImage });
+const botScripts = createScriptStore({ dir: join(projectDir, 'bots') });
+/** 启动（或重启）Sigil 运行时：WebUI 改完脚本可以点「重启运行时」让它生效。 */
+function startSigil(config) {
+  if (!config?.sigil?.enabled) return { running: false, message: '配置里未启用 sigil' };
+  sigilRuntime?.stop();
+  const scriptPath = resolve(projectDir, config.sigil.script);
+  sigilRuntime = createSigilRuntime({
+    dispatch: request => botDispatch(request),
+    log: sigilLog,
+    scriptPath,
+    interpreter: config.sigil.interpreter || 'sigil-cpp',
+    cwd: projectDir,
+  });
+  sigilRuntime.start();
+  return { running: sigilRuntime.running, script: scriptPath };
+}
+const botApi = createBotApi({
+  store: botStore, engine: botEngine, ai: botAI, image: botImage,
+  scripts: botScripts,
+  restartSigil: () => startSigil(savedConfig),
+});
 for (const item of botStore.skipped) out.log('warn', `Bot ${item.id} 无法载入：${item.error}`);
 
 function checkClient(qq) {
@@ -131,16 +152,8 @@ async function start(qq, config, existingWebUI) {
     botDispatch = request => execute(request, 'bot');
     // Sigil 脚本 Bot：配置启用时拉起 sigil-cpp --serve
     if (config.sigil?.enabled && !sigilRuntime) {
-      const scriptPath = resolve(projectDir, config.sigil.script);
-      sigilRuntime = createSigilRuntime({
-        dispatch: request => botDispatch(request),
-        log: sigilLog,
-        scriptPath,
-        interpreter: config.sigil.interpreter || 'sigil-cpp',
-        cwd: projectDir,
-      });
-      sigilRuntime.start();
-      out.log('info', `Sigil Bot 已启用：${scriptPath}`);
+      const info = startSigil(config);
+      if (info.running) out.log('info', `Sigil Bot 已启用：${info.script}`);
     }
     // 只有出错或被限流的运行才进入事件流/终端；成功的运行记录在 WebUI 的 Bot 页面里查看。
     botLog = entry => {

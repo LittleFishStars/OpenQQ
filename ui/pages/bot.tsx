@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Blocks, Bot as BotIcon, Brain, CircleAlert, FlaskConical, Plus, Save, ShieldAlert, Sparkles, Trash2, UserRound } from 'lucide-react';
+import { Blocks, Bot as BotIcon, Brain, CircleAlert, FileCode, FlaskConical, Plus, Save, ShieldAlert, Sparkles, Trash2, UserRound } from 'lucide-react';
 import { request } from '../lib/api';
 import { navigate, setSearchParam, useSearchParam } from '../lib/router';
 import { cn } from '../lib/utils';
 import { triggerNames, useAiSettings, useBot, useBotActions, useBotList, useRuns, type Bot, type BotList, type RunRecord, type SimulateResult } from '../lib/bot';
 import { BlockEditor, type EditorHandle } from '../components/bot/block-editor';
 import { MemoryPanel, PersonaPanel, RulesPanel } from '../components/bot/panels';
+import { ScriptPanel } from '../components/bot/script-panel';
 import { EmptyState, ErrorState, Page, PageHeader } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -180,12 +181,14 @@ export default function BotPage() {
         <Tabs value={tabParam} onValueChange={tab => setSearchParam('tab', tab === 'blocks' ? null : tab)} className="grid gap-4">
           <TabsList className="overflow-x-auto">
             <TabsTrigger value="blocks"><Blocks />积木</TabsTrigger>
+            <TabsTrigger value="script"><FileCode />脚本</TabsTrigger>
             <TabsTrigger value="persona"><UserRound />人设</TabsTrigger>
             <TabsTrigger value="memory"><Brain />记忆</TabsTrigger>
             <TabsTrigger value="rules"><ShieldAlert />范围与限制</TabsTrigger>
             <TabsTrigger value="test"><FlaskConical />测试</TabsTrigger>
           </TabsList>
           <TabsContent value="blocks" className="outline-none"><BlocksPanel bot={bot.data} /></TabsContent>
+          <TabsContent value="script" className="outline-none"><ScriptPanel /></TabsContent>
           <TabsContent value="persona" className="outline-none"><PersonaPanel bot={bot.data} presets={data.presets} /></TabsContent>
           <TabsContent value="memory" className="outline-none"><MemoryPanel bot={bot.data} /></TabsContent>
           <TabsContent value="rules" className="outline-none"><RulesPanel bot={bot.data} /></TabsContent>

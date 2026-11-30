@@ -1,0 +1,152 @@
+// 「脚本」面板：直接编辑 bots/ 下的 Sigil 脚本，支持上传本地 .sig / .sigh、下载头文件、重启运行时。
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, FileCode, FileUp, RefreshCw, Save, Terminal } from 'lucide-react';
+import { request } from '../../lib/api';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { Button } from '../ui/button';
+import { Badge } from '../ui/badge';
+import { Select } from '../ui/select';
+import { Skeleton } from '../ui/misc';
+import { toast } from '../ui/toast';
+
+interface ScriptItem { name: string; kind: 'script' | 'header'; size: number; updatedAt: string }
+interface ScriptFile { name: string; kind: 'script' | 'header'; content: string }
+interface ListResult { scripts: ScriptItem[]; dir?: string }
+
+const headerFor = (name: string) => name.replace(/\.sig$/, '.sigh');
+
+export function ScriptPanel() {
+	const [items, setItems] = useState<ScriptItem[] | null>(null);
+	const [dir, setDir] = useState<string>('');
+	const [current, setCurrent] = useState<string>('');
+	const [content, setContent] = useState('');
+	const [original, setOriginal] = useState('');
+	const [busy, setBusy] = useState(false);
+	const [runtime, setRuntime] = useState<{ running?: boolean; script?: string }>({});
+	const fileInput = useRef<HTMLInputElement>(null);
+
+	const dirty = content !== original;
+
+	async function loadList(select?: string) {
+		try {
+			const result = await request<ListResult>('/api/bot/sigil/scripts');
+			setItems(result.scripts);
+			setDir(result.dir ?? '');
+			const first = select ?? result.scripts.find(item => item.kind === 'script')?.name ?? result.scripts[0]?.name ?? '';
+			if (first) await loadScript(first);
+		} catch (error) {
+			toast.error('读取脚本失败', (error as Error).message);
+			setItems([]);
+		}
+	}
+	async function loadScript(name: string) {
+		if (!name) { setCurrent(''); setContent(''); setOriginal(''); return; }
+		try {
+			const file = await request<ScriptFile>(`/api/bot/sigil/script?name=${encodeURIComponent(name)}`);
+			setCurrent(file.name);
+			setContent(file.content);
+			setOriginal(file.content);
+		} catch (error) { toast.error('打开脚本失败', (error as Error).message); }
+	}
+	useEffect(() => { void loadList(); }, []);
+
+	async function save() {
+		if (!current) return;
+		setBusy(true);
+		try {
+			const file = await request<ScriptFile>('/api/bot/sigil/script', { name: current, content });
+			setOriginal(file.content);
+			toast.success('已保存', '点「重启运行时」让新脚本生效');
+		} catch (error) { toast.error('保存失败', (error as Error).message); }
+		finally { setBusy(false); }
+	}
+	async function restart() {
+		setBusy(true);
+		try {
+			const result = await request<{ running?: boolean; script?: string; message?: string }>('/api/bot/sigil/restart', {});
+			setRuntime(result);
+			if (result.running) toast.success('运行时已重启', result.script ?? '');
+			else toast.error('未能启动', result.message ?? '检查配置里的 sigil 段');
+		} catch (error) { toast.error('重启失败', (error as Error).message); }
+		finally { setBusy(false); }
+	}
+	function upload(file: File) {
+		const name = file.name;
+		if (!/\.(sig|sigh)$/i.test(name)) { toast.error('只支持 .sig / .sigh', name); return; }
+		const reader = new FileReader();
+		reader.onload = async () => {
+			const text = String(reader.result ?? '');
+			const target = items?.some(item => item.name === name) ? name : name;
+			setCurrent(target);
+			setContent(text);
+			setOriginal(text);
+			try {
+				await request<ScriptFile>('/api/bot/sigil/script', { name: target, content: text });
+				await loadList(target);
+				toast.success('已上传', `${target} → ${dir || 'bots/'}`);
+			} catch (error) { toast.error('上传失败', (error as Error).message); }
+		};
+		reader.readAsText(file, 'utf8');
+	}
+	async function downloadHeader() {
+		const name = headerFor(current);
+		try {
+			const file = await request<ScriptFile>(`/api/bot/sigil/script?name=${encodeURIComponent(name)}`);
+			const blob = new Blob([file.content], { type: 'text/plain;charset=utf-8' });
+			const url = URL.createObjectURL(blob);
+			const link = document.createElement('a');
+			link.href = url; link.download = file.name; link.click();
+			URL.revokeObjectURL(url);
+		} catch (error) {
+			// 头文件还不存在时给一个模板，方便从零写 @导出 声明
+			const template = `# ${current.replace(/\.sig$/, '')}\n\n@send(chat: String, text: String) -> Void;\n@log(text: String) -> Void;\n`;
+			const blob = new Blob([template], { type: 'text/plain;charset=utf-8' });
+			const url = URL.createObjectURL(blob);
+			const link = document.createElement('a');
+			link.href = url; link.download = name; link.click();
+			URL.revokeObjectURL(url);
+			toast.info('已生成头文件模板', '还没有 .sigh，已按常用导出生成一份');
+			void error;
+		}
+	}
+
+	const options = useMemo(() => (items ?? []).map(item => ({ value: item.name, label: item.name, description: item.kind === 'header' ? '头文件' : '脚本' })), [items]);
+
+	if (!items) return <Skeleton className="h-[560px] rounded-xl" />;
+
+	return <div className="grid gap-4">
+		<Card>
+			<CardHeader className="pb-3">
+				<CardTitle className="flex items-center gap-2 text-base"><FileCode className="size-4" />Sigil 脚本</CardTitle>
+				<CardDescription>
+					直接编辑 <code className="rounded bg-muted px-1">{dir || 'bots/'}</code> 下的脚本；保存后点「重启运行时」生效。同一会话的消息严格串行，不同会话并发。
+				</CardDescription>
+			</CardHeader>
+			<CardContent className="grid gap-3">
+				<div className="flex flex-wrap items-center gap-2">
+					<Select className="w-64" aria-label="选择脚本" value={current} onValueChange={name => { if (dirty && !window.confirm('有未保存的修改，确定切换？')) return; void loadScript(name); }} options={options} placeholder="选择脚本" />
+					<Badge tone={runtime.running ? 'success' : 'neutral'}>{runtime.running ? '运行时在跑' : '运行时未启动'}</Badge>
+					<div className="ml-auto flex flex-wrap items-center gap-2">
+						<Button variant="outline" size="sm" onClick={() => fileInput.current?.click()}><FileUp />上传</Button>
+						<Button variant="outline" size="sm" onClick={downloadHeader} disabled={!current}><Download />下载头文件</Button>
+						<Button variant="outline" size="sm" onClick={restart} disabled={busy}><RefreshCw />重启运行时</Button>
+						<Button size="sm" onClick={save} disabled={!current || busy || !dirty}><Save />保存</Button>
+					</div>
+				</div>
+				<input ref={fileInput} type="file" accept=".sig,.sigh" className="hidden" onChange={event => { const file = event.target.files?.[0]; if (file) upload(file); event.target.value = ''; }} />
+				<textarea
+					className="min-h-[520px] w-full resize-y rounded-lg bg-muted/40 p-4 font-mono text-sm leading-6 outline-none ring-1 ring-inset ring-border/60 focus:ring-2 focus:ring-primary/40"
+					spellCheck={false}
+					value={content}
+					onChange={event => setContent(event.target.value)}
+					placeholder="when @message(chat, text, who, nick) {&#10;    @send(chat, f'pong {nick}');&#10;};"
+				/>
+				<div className="flex items-center gap-2 text-caption text-muted-foreground">
+					<Terminal className="size-3.5" />
+					{dirty ? '有未保存的修改' : '已保存'} · {content.length} 字符
+					{current.endsWith('.sigh') ? ' · 头文件只声明导出，不参与运行' : ''}
+				</div>
+			</CardContent>
+		</Card>
+	</div>;
+}
