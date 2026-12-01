@@ -30,7 +30,7 @@ const HOST_EXPORTS = `// ${'{name}'} 的外部接口声明
 ~@get_message(text: str, nick: str, qq: num, msgId: str, isGroup: bool, groupId: num, atSelf: bool);
 
 // 导出：脚本里直接调用
-@ai(content: str) -> str;
+@ai(content: str, remember: bool) -> str;
 @memory.set(key: str, value: str) -> null;
 @memory.get(key: str) -> str;
 @memory.forget(key: str) -> null;

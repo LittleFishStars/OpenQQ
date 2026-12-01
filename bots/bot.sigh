@@ -17,7 +17,8 @@
 // 导出：脚本里直接调用
 /// 用这个 Bot 的人设与记忆调用 AI，返回回复文本
 /// :content 发给 AI 的内容
-@ai(content: str) -> str;
+/// :remember 可选（默认 true）；false 表示这轮对话不写入记忆（多轮工具循环的中间轮用它）
+@ai(content: str, remember: bool) -> str;
 @memory.set(key: str, value: str) -> null;
 @memory.get(key: str) -> str;
 @memory.forget(key: str) -> null;
