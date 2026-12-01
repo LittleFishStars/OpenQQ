@@ -245,7 +245,7 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
      * 脚本运行时的 @ai：与积木「调用 AI」同一套限速/记忆/人设，但上下文由调用方给
      * （脚本运行时的会话键与触发器局部上下文）。
      */
-    async ask({ botId, chatKey, chatType, chatId, nickname, userId, prompt, remember, timeout }) {
+    async ask({ botId, chatKey, chatType, chatId, nickname, userId, prompt, remember, timeout = 90_000 }) {
       const bot = store.get(botId);
       if (!bot) throw new Error('Bot 不存在');
       if (!limiter.take('ai:' + botId, bot.limits.aiPerMinute, 60_000)) throw new Error(`调用 AI 太频繁（每分钟最多 ${bot.limits.aiPerMinute} 次），已跳过`);
