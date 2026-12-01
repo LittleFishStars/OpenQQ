@@ -17,8 +17,8 @@ const headerFor = (name: string) => name.replace(/\.sig$/, '.sigh');
 
 /** 宿主实际提供的外部接口（与 src/bot/sigil.mjs 保持一致），生成头文件模板用 */
 const HOST_EXPORTS = `# ${'{name}'} 的外部接口声明
-# 触发器（写在脚本里，不属于头文件）：
-#   when @get_message(text: str, nick: str, qq: num, msgId: str, isGroup: bool, groupId: num, atSelf: bool)
+# 触发器（宿主会投递的事件，用 ~@ 声明）：
+~@get_message(text: str, nick: str, qq: num, msgId: str, isGroup: bool, groupId: num, atSelf: bool);
 # 宿主导出：
 @ai(content: str) -> str;
 @memory.set(key: str, value: str) -> null;

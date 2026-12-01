@@ -1,3 +1,5 @@
+include 'bot.sigh';
+
 ### :brief OpenQQ 的 Sigil 脚本 Bot 示例
 :note 只有这些外部可用：@ai / @memory.* / @chat.* / @send；消息走 when @get_message
 ###
