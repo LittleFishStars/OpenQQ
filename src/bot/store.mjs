@@ -158,6 +158,11 @@ export function applyBotPatch(current, patch) {
   let warnings = [];
   if (patch.name !== undefined) next.name = normalizeName(patch.name);
   if (patch.enabled !== undefined) { if (typeof patch.enabled !== 'boolean') fail('启用开关必须是布尔值'); next.enabled = patch.enabled; }
+  // 运行模式：blocks = 积木程序，script = Sigil 脚本；缺省 blocks（旧数据兼容）
+  if (patch.mode !== undefined) {
+    if (patch.mode !== 'blocks' && patch.mode !== 'script') fail('运行模式只支持 blocks 或 script');
+    next.mode = patch.mode;
+  }
   if (patch.program !== undefined) {
     warnings = compileProgram(patch.program).warnings;
     next.program = patch.program === null ? null : JSON.parse(JSON.stringify(patch.program));
@@ -182,8 +187,8 @@ export function createBotStore({ dir, now = () => new Date() } = {}) {
         const bot = readJson(join(botDir(entry.name), 'bot.json'));
         if (!bot || bot.version !== 1 || bot.id !== entry.name) throw new Error('文件内容无效');
         // 从默认值出发再套用文件里的内容：缺字段的旧文件也能打开，内容不合规的文件会被跳过而不是让整个服务起不来。
-        const base = { ...bot, name: normalizeName(bot.name), enabled: bot.enabled === true, persona: defaultPersona(), memory: defaultMemorySettings(),
-          scope: defaultScope(), limits: defaultLimits() };
+        const base = { ...bot, name: normalizeName(bot.name), enabled: bot.enabled === true, mode: bot.mode === 'script' ? 'script' : 'blocks',
+          persona: defaultPersona(), memory: defaultMemorySettings(), scope: defaultScope(), limits: defaultLimits() };
         delete base.ads; // 早期草稿里广告是每个 Bot 一份，现在是全局的界面推广位，旧字段直接丢弃
         const loaded = applyBotPatch(base, { program: bot.program ?? null, persona: bot.persona, memory: bot.memory, scope: bot.scope, limits: bot.limits });
         bots.set(entry.name, loaded.bot);
@@ -225,7 +230,7 @@ export function createBotStore({ dir, now = () => new Date() } = {}) {
       let id;
       do id = 'b_' + randomBytes(4).toString('hex'); while (bots.has(id));
       const stamp = now().toISOString();
-      const bot = { version: 1, id, name: normalizeName(name ?? chosen?.name ?? '新 Bot'), enabled: false, program: (chosen ?? templates[0]).program(),
+      const bot = { version: 1, id, name: normalizeName(name ?? chosen?.name ?? '新 Bot'), enabled: false, mode: 'blocks', program: (chosen ?? templates[0]).program(),
         persona: defaultPersona(), memory: defaultMemorySettings(), scope: defaultScope(), limits: defaultLimits(), createdAt: stamp, updatedAt: stamp };
       bots.set(id, bot);
       save(bot);

@@ -97,6 +97,7 @@ function startSigilFor(botId) {
   const bot = botStore.get(botId);
   if (!bot) return { botId, running: false, message: 'Bot 不存在' };
   if (!bot.enabled) return { botId, running: false, message: 'Bot 未启用' };
+  if (bot.mode !== 'script') return { botId, running: false, message: 'Bot 的运行模式是积木，不启动脚本' };
   const scriptPath = scriptOf(botId);
   if (!scriptPath) return { botId, running: false, message: '这个 Bot 还没有脚本' };
   const runtime = createSigilRuntime({
@@ -116,7 +117,7 @@ function startSigilFor(botId) {
 /** 为所有「已启用且带脚本」的 Bot 拉起运行时 */
 function startAllSigil() {
   for (const bot of botStore.live()) {
-    if (!bot.enabled) continue;
+    if (!bot.enabled || bot.mode !== 'script') continue;
     const dir = scriptsDirFor(bot.id);
     if (!existsSync(dir)) continue;
     const info = startSigilFor(bot.id);
@@ -234,8 +235,12 @@ async function start(qq, config, existingWebUI) {
           network.broadcast(converted);
           // 同步历史消息期间不让 Bot 回复，避免对旧消息做出反应。
           if (current.phase === 'session_ready' && !current.syncing) {
+            // 每个 Bot 按自己的 mode 分流：blocks → 积木引擎；script → Sigil 运行时
             botEngine.handleEvent(converted).catch(() => {});
-            for (const runtime of sigilRuntimes.values()) runtime.deliver(converted);
+            for (const [botId, runtime] of sigilRuntimes) {
+              const bot = botStore.get(botId);
+              if (bot?.mode === 'script') runtime.deliver(converted);
+            }
           }
         }
       } else {

@@ -23,7 +23,7 @@ export interface Scope { private: ScopeRule; group: ScopeRule }
 export interface Limits { sendsPerMinute: number; aiPerMinute: number; cooldownSeconds: number }
 
 export interface Bot {
-  id: string; name: string; enabled: boolean; program: unknown;
+  id: string; name: string; enabled: boolean; mode: 'blocks' | 'script'; program: unknown;
   persona: Persona; memory: MemorySettings; scope: Scope; limits: Limits;
   createdAt: string; updatedAt: string;
 }

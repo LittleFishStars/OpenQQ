@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Blocks, Bot as BotIcon, Brain, CircleAlert, FileCode, FlaskConical, Plus, Save, ShieldAlert, Sparkles, Trash2, UserRound } from 'lucide-react';
+import { Blocks, Bot as BotIcon, Brain, CircleAlert, FlaskConical, Plus, Save, ShieldAlert, Sparkles, Trash2, UserRound, Webhook } from 'lucide-react';
 import { request } from '../lib/api';
 import { navigate, setSearchParam, useSearchParam } from '../lib/router';
 import { cn } from '../lib/utils';
 import { triggerNames, useAiSettings, useBot, useBotActions, useBotList, useRuns, type Bot, type BotList, type RunRecord, type SimulateResult } from '../lib/bot';
 import { BlockEditor, type EditorHandle } from '../components/bot/block-editor';
 import { MemoryPanel, PersonaPanel, RulesPanel } from '../components/bot/panels';
-import { ScriptPanel } from '../components/bot/script-panel';
+import { ModeSwitch, ScriptPanel } from '../components/bot/script-panel';
 import { EmptyState, ErrorState, Page, PageHeader } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -67,6 +67,14 @@ function BlocksPanel({ bot }: { bot: Bot }) {
     finally { setSaving(false); }
   }
   return <div className="grid gap-3">
+    <Card>
+      <CardHeader>
+        <div className="grid gap-0.5">
+          <CardTitle className="flex items-center gap-2 whitespace-nowrap"><Blocks className="size-4 shrink-0" />积木程序<ModeSwitch bot={bot} /></CardTitle>
+          <CardDescription>拖拽积木编排这个 Bot 的行为；点右上「积木 / 脚本」可切换为 Sigil 脚本模式（积木数据保留）。</CardDescription>
+        </div>
+      </CardHeader>
+    </Card>
     <BlockEditor key={bot.id} state={bot.program} handle={handle} onChange={() => { setDirty(true); setCount(handle.current?.blockCount() ?? null); }} />
     <div className="flex flex-wrap items-center gap-3">
       <Button onClick={save} loading={saving} disabled={!dirty}><Save />保存积木</Button>
@@ -180,15 +188,17 @@ export default function BotPage() {
       {bot.isError ? <Card><ErrorState description={(bot.error as Error).message} onRetry={() => bot.refetch()} /></Card> : !bot.data ? <Skeleton className="h-[640px] rounded-xl" /> :
         <Tabs value={tabParam} onValueChange={tab => setSearchParam('tab', tab === 'blocks' ? null : tab)} className="grid gap-4">
           <TabsList className="overflow-x-auto">
-            <TabsTrigger value="blocks"><Blocks />积木</TabsTrigger>
-            <TabsTrigger value="script"><FileCode />脚本</TabsTrigger>
+            <TabsTrigger value="blocks">{bot.data.mode === 'script' ? <><Webhook />脚本</> : <><Blocks />积木</>}</TabsTrigger>
             <TabsTrigger value="persona"><UserRound />人设</TabsTrigger>
             <TabsTrigger value="memory"><Brain />记忆</TabsTrigger>
             <TabsTrigger value="rules"><ShieldAlert />范围与限制</TabsTrigger>
             <TabsTrigger value="test"><FlaskConical />测试</TabsTrigger>
           </TabsList>
-          <TabsContent value="blocks" className="outline-none"><BlocksPanel bot={bot.data} /></TabsContent>
-          <TabsContent value="script" className="outline-none"><ScriptPanel botId={bot.data.id} /></TabsContent>
+          <TabsContent value="blocks" className="outline-none">
+            {bot.data.mode === 'script'
+              ? <ScriptPanel botId={bot.data.id} bot={bot.data} />
+              : <BlocksPanel bot={bot.data} />}
+          </TabsContent>
           <TabsContent value="persona" className="outline-none"><PersonaPanel bot={bot.data} presets={data.presets} /></TabsContent>
           <TabsContent value="memory" className="outline-none"><MemoryPanel bot={bot.data} /></TabsContent>
           <TabsContent value="rules" className="outline-none"><RulesPanel bot={bot.data} /></TabsContent>

@@ -138,6 +138,14 @@ export function createBotApi({ store, engine, ai, image = createImageClient({ se
       if (!restartSigilFor) throw new ApiError('Sigil 运行时未启用', 404);
       return restartSigilFor(bot.id);
     },
+    'POST mode': ({ bot, body }) => {
+      const mode = body?.mode;
+      if (mode !== 'blocks' && mode !== 'script') throw new ApiError('运行模式只支持 blocks 或 script', 400);
+      const { bot: next } = store.update(bot.id, { mode });
+      // 切换后联动运行时：script → 拉起；blocks → 停掉
+      const runtime = restartSigilFor ? restartSigilFor(bot.id) : { running: false };
+      return { bot: next, sigil: runtime };
+    },
     'GET script/status': ({ bot }) => ({ botId: bot.id, ...(sigilStatus?.(bot.id) ?? { running: false }) }),
     'POST memory/clear': ({ bot, body }) => {
       const memory = engine.memoryOf(bot.id);

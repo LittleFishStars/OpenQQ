@@ -8,6 +8,10 @@ import { Badge } from '../ui/badge';
 import { Select } from '../ui/select';
 import { Skeleton } from '../ui/misc';
 import { toast } from '../ui/toast';
+import { cn } from '../../lib/utils';
+import { Blocks, Webhook } from 'lucide-react';
+import type { Bot } from '../../lib/bot';
+import { useQueryClient } from '@tanstack/react-query';
 
 interface ScriptItem { name: string; kind: 'script' | 'header'; size: number; updatedAt: string }
 interface ScriptFile { name: string; kind: 'script' | 'header'; content: string }
@@ -36,7 +40,37 @@ const HOST_EXPORTS = `// ${'{name}'} 的外部接口声明
 @chat.summary() -> str;
 @send(target: str, kind: str, text: str, quote: bool, quoteId: str, at: bool, atUser: str) -> null;`;
 
-export function ScriptPanel({ botId }: { botId: string }) {
+/** 积木/脚本模式切换：放在「程序」面板头部，一键切换并联动运行时 */
+export function ModeSwitch({ bot }: { bot: Bot }) {
+	const qc = useQueryClient();
+	const [busy, setBusy] = useState(false);
+	const toScript = bot.mode !== 'script';
+	const switchMode = async () => {
+		if (bot.enabled && !window.confirm(toScript
+			? '切换到脚本模式后，这个 Bot 的积木程序将不再响应消息（数据保留），由 Sigil 脚本接管。继续？'
+			: '切换到积木模式后，Sigil 脚本将停止运行（数据保留），由积木程序接管。继续？')) return;
+		setBusy(true);
+		try {
+			await request(`/api/bot/bots/${bot.id}/mode`, { mode: toScript ? 'script' : 'blocks' });
+			await qc.invalidateQueries({ queryKey: ['bot', bot.id] });
+			toast.success(toScript ? '已切换到脚本模式' : '已切换到积木模式', '启用状态下运行时已联动');
+		} catch (error) {
+			toast.error('切换失败', (error as Error).message);
+		} finally {
+			setBusy(false);
+		}
+	};
+	return <span className="ml-2 inline-flex overflow-hidden rounded-md border">
+		<button type="button" disabled={busy || !toScript}
+			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', !toScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+			onClick={switchMode}><Blocks className="size-3" />积木</button>
+		<button type="button" disabled={busy || toScript}
+			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', toScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+			onClick={switchMode}><Webhook className="size-3" />脚本</button>
+	</span>;
+}
+
+export function ScriptPanel({ botId, bot }: { botId: string; bot?: Bot }) {
 	const [items, setItems] = useState<ScriptItem[] | null>(null);
 	const [dir, setDir] = useState<string>('');
 	const [current, setCurrent] = useState<string>('');
@@ -144,7 +178,10 @@ export function ScriptPanel({ botId }: { botId: string }) {
 		<Card>
 			<CardHeader>
 				<div className="grid gap-0.5">
-					<CardTitle className="flex items-center gap-2 whitespace-nowrap"><FileCode className="size-4 shrink-0" />Sigil 脚本</CardTitle>
+					<CardTitle className="flex items-center gap-2 whitespace-nowrap">
+						<FileCode className="size-4 shrink-0" />Sigil 脚本
+						{bot && <ModeSwitch bot={bot} />}
+					</CardTitle>
 					<CardDescription>
 							这里是这个 Bot 自己的脚本，保存后点「重启运行时」生效。脚本调用 @ai 和记忆时，用的就是这个 Bot 的人设、记忆与 AI 设置。
 					</CardDescription>
