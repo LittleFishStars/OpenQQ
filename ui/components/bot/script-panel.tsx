@@ -11,7 +11,7 @@ import { toast } from '../ui/toast';
 import { cn } from '../../lib/utils';
 import { Blocks, Webhook } from 'lucide-react';
 import type { Bot } from '../../lib/bot';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 interface ScriptItem { name: string; kind: 'script' | 'header'; size: number; updatedAt: string }
 interface ScriptFile { name: string; kind: 'script' | 'header'; content: string }
@@ -44,7 +44,10 @@ const HOST_EXPORTS = `// ${'{name}'} 的外部接口声明
 export function ModeSwitch({ bot }: { bot: Bot }) {
 	const qc = useQueryClient();
 	const [busy, setBusy] = useState(false);
-	const toScript = bot.mode !== 'script';
+	// 自己拉一份 bot：切换后 invalidate 的缓存会实时灌进来，避免外层 props 滞后
+	const live = useQuery({ queryKey: ['bot', bot.id], queryFn: async () => (await request<{ bot: Bot }>(`/api/bot/bots/${bot.id}`)).bot });
+	const mode = live.data?.mode ?? bot.mode;
+	const toScript = mode !== 'script';
 	const switchMode = async () => {
 		if (bot.enabled && !window.confirm(toScript
 			? '切换到脚本模式后，这个 Bot 的积木程序将不再响应消息（数据保留），由 Sigil 脚本接管。继续？'
@@ -62,10 +65,10 @@ export function ModeSwitch({ bot }: { bot: Bot }) {
 	};
 	return <span className="ml-2 inline-flex overflow-hidden rounded-md border">
 		<button type="button" disabled={busy || !toScript}
-			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', !toScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', toScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
 			onClick={switchMode}><Blocks className="size-3" />积木</button>
 		<button type="button" disabled={busy || toScript}
-			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', toScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', !toScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
 			onClick={switchMode}><Webhook className="size-3" />脚本</button>
 	</span>;
 }

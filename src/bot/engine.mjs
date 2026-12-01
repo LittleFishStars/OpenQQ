@@ -152,7 +152,8 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
       stats.events++;
       const pending = [];
       for (const bot of store.live()) {
-        if (!bot.enabled || !inScope(bot, event)) continue;
+        // script 模式的 Bot 由 Sigil 运行时接管，积木引擎跳过
+        if (!bot.enabled || bot.mode === 'script' || !inScope(bot, event)) continue;
         let hats;
         try { hats = programOf(bot); } catch (error) { record(bot, { time: now().toISOString(), trigger: '-', chat: event.chatKey, user: event.userId, status: 'error', error: '积木程序无法加载：' + error.message, steps: 0, messages: 0, elapsed: 0 }); continue; }
         const matches = hats.map(hat => ({ hat, args: matchTrigger(hat, event)?.args })).filter(item => item.args !== undefined);
