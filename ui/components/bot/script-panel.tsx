@@ -13,13 +13,19 @@ interface ScriptItem { name: string; kind: 'script' | 'header'; size: number; up
 interface ScriptFile { name: string; kind: 'script' | 'header'; content: string }
 interface ListResult { scripts: ScriptItem[]; dir?: string }
 
-const headerFor = (name: string) => name.replace(/\.sig$/, '.sigh');
+const HEADER_NAME = 'bot.sigh'; // 宿主约定：脚本 include 'bot.sigh'，名字固定
 
 /** 宿主实际提供的外部接口（与 src/bot/sigil.mjs 保持一致），生成头文件模板用 */
-const HOST_EXPORTS = `# ${'{name}'} 的外部接口声明
-# 触发器（宿主会投递的事件，用 ~@ 声明）：
+const HOST_EXPORTS = `// ${'{name}'} 的外部接口声明
+// OpenQQ 宿主提供；脚本里用 include 'bot.sigh' 引入。
+// 命名空间必须是 #bot（宿主按这个名字识别外部来源）。
+
+#bot
+
+// 触发器：宿主投递的事件，脚本里用 when @get_message 接收
 ~@get_message(text: str, nick: str, qq: num, msgId: str, isGroup: bool, groupId: num, atSelf: bool);
-# 宿主导出：
+
+// 导出：脚本里直接调用
 @ai(content: str) -> str;
 @memory.set(key: str, value: str) -> null;
 @memory.get(key: str) -> str;
@@ -109,7 +115,7 @@ export function ScriptPanel({ botId }: { botId: string }) {
 		reader.readAsText(file, 'utf8');
 	}
 	async function downloadHeader() {
-		const name = headerFor(current);
+		const name = HEADER_NAME;
 		try {
 			const file = await request<ScriptFile>(`/api/bot/bots/${botId}/script?name=${encodeURIComponent(name)}`);
 			const blob = new Blob([file.content], { type: 'text/plain;charset=utf-8' });
@@ -125,7 +131,7 @@ export function ScriptPanel({ botId }: { botId: string }) {
 			const link = document.createElement('a');
 			link.href = url; link.download = name; link.click();
 			URL.revokeObjectURL(url);
-			toast.info('已生成头文件模板', '按宿主当前提供的外部接口生成，可在编辑器里删减');
+			toast.info('已生成头文件模板', 'bot.sigh，按宿主当前提供的外部接口生成，可在编辑器里删减');
 			void error;
 		}
 	}

@@ -55,6 +55,12 @@ when @get_message(text, nick, qq, msgId, isGroup, groupId, atSelf) { ... };
 | `@chat.summary()` | 当前会话的摘要（必要时先折叠一次） |
 | `@send(目标, 类型, 内容, 是否引用, 引用消息ID, 是否at, at的QQ号)` | 发消息；目标为群号/QQ号，类型 `'group'` / `'private'` |
 
+## 头文件约定
+
+- 文件名固定 `bot.sigh`（脚本里 `include 'bot.sigh'`）
+- 第一行可见内容必须是命名空间声明 `#bot`（宿主按它识别外部来源）
+- 注释用 `//` 行注释和 `/* */` 块注释（`#` 只用于命名空间）
+
 ## 并发语义
 
 解释器按 token（会话键）分道：**同一会话严格串行**，**不同会话并发**。
