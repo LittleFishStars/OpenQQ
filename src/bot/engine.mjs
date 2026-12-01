@@ -6,6 +6,7 @@ import { runHat, BotRunError } from './interpreter.mjs';
 import { createRateLimiter } from './limits.mjs';
 import { createMemory } from './memory.mjs';
 import { buildMessages } from './persona.mjs';
+import { createSigilRuntime } from './sigil.mjs';
 
 const RUN_HISTORY = 50;
 const MAX_QUEUE = 5;
@@ -18,6 +19,7 @@ const summaryPrompt = [
 ].join('');
 
 export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () => new Date(), random = Math.random, concurrency = 8, budget, memoryOptions = {}, maxEventAge = 120 } = {}) {
+  const sigilHooks = { scriptFor: null }; // main 接线：scriptFor(botId) → { path, dir, interpreter }
   const memories = new Map();
   const programs = new Map();
   const runs = new Map();
@@ -142,7 +144,7 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
     return result;
   }
 
-  return {
+  const engineApi = {
     /** 处理一条 OneBot 事件（正在运行的 Bot 才会响应）。返回的 Promise 在本事件触发的所有运行结束后完成，不会抛异常。 */
     async handleEvent(raw) {
       const event = closed ? null : normalizeEvent(raw);
@@ -183,6 +185,107 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
         runs: runsResult,
       };
     },
+    /** main 接线：给脚本试运行提供脚本定位 */
+    setSigilHooks(hooks) { if (hooks?.scriptFor) sigilHooks.scriptFor = hooks.scriptFor; },
+    /** 脚本 @chat.save：按消息 ID 把最近消息存进会话记忆 */
+    rememberMessage({ botId, chatKey, messageId, chatType, chatId, nickname, userId, text }) {
+      const bot = store.get(botId);
+      if (!bot) throw new Error('Bot 不存在');
+      return memoryOf(botId).appendTurns(chatKey, [{ role: 'user', name: nickname || '', text: text || '' }]);
+    },
+    /** 脚本 @chat.remove：从会话记忆里撤掉这条（不撤 QQ 消息） */
+    forgetMessage({ botId, chatKey, messageId }) {
+      const bot = store.get(botId);
+      if (!bot) throw new Error('Bot 不存在');
+      return memoryOf(botId).removeTurn(chatKey, messageId);
+    },
+    /** 脚本 @chat.summary */
+    chatSummary({ botId, chatKey }) {
+      const bot = store.get(botId);
+      if (!bot) throw new Error('Bot 不存在');
+      return memoryOf(botId).summaryOf(chatKey) ?? '';
+    },
+    /** 脚本 @memory.*（bot 级笔记） */
+    memorySet({ botId, key, value }) { return memoryOf(botId).setNote('bot', '', key, value); },
+    memoryGet({ botId, key }) { return memoryOf(botId).getNote('bot', '', key); },
+    memoryForget({ botId, key }) { memoryOf(botId).deleteNote('bot', '', key); },
+    memoryClear({ botId, chatKey }) {
+      const bot = store.get(botId);
+      if (!bot) throw new Error('Bot 不存在');
+      return memoryOf(botId).clearChat(chatKey);
+    },
+    /**
+     * 脚本运行时的 @ai：与积木「调用 AI」同一套限速/记忆/人设，但上下文由调用方给
+     * （脚本运行时的会话键与触发器局部上下文）。
+     */
+    async ask({ botId, chatKey, chatType, chatId, nickname, userId, prompt, remember, timeout }) {
+      const bot = store.get(botId);
+      if (!bot) throw new Error('Bot 不存在');
+      if (!limiter.take('ai:' + botId, bot.limits.aiPerMinute, 60_000)) throw new Error(`调用 AI 太频繁（每分钟最多 ${bot.limits.aiPerMinute} 次），已跳过`);
+      const memory = memoryOf(botId);
+      const chat = { type: chatType === 'group' ? 'group' : 'private', id: chatId };
+      const messages = buildMessages({ persona: bot.persona, memorySettings: bot.memory, memory, chatKey, chat, sender: nickname || '', prompt, now: now() });
+      let answer;
+      try { answer = (await ai.chat({ messages, temperature: bot.persona.temperature ?? undefined, timeout })).slice(0, 4000); }
+      catch (error) { throw new Error(error instanceof Error ? error.message : 'AI 调用失败'); }
+      if (remember && bot.memory.enabled) {
+        memory.appendTurns(chatKey, [{ role: 'user', name: nickname || '', text: prompt }, { role: 'assistant', text: answer }]);
+      }
+      return answer;
+    },
+    /**
+     * 脚本模式试运行：起一个一次性 Sigil 运行时跑同一个脚本文件，
+     * 发送经 onSend 拦截（不真的发 QQ 消息），@ai 走真实引擎（与积木测试一致）。
+     * 用完即停，不影响正式运行时。脚本定位/解释器由 main 注入（sigilHooks）。
+     */
+    simulateScript(id, input = {}) {
+      const bot = store.get(id);
+      if (!bot) throw new Error('Bot 不存在');
+      if (!sigilHooks?.scriptFor) return Promise.resolve({ matched: ['未接入脚本运行时'], outputs: [], runs: [] });
+      const located = sigilHooks.scriptFor(id);
+      if (!located?.path) return Promise.resolve({ matched: ['脚本不存在（先在「程序」页保存一个 .sig）'], outputs: [], runs: [] });
+      const type = input.chatType === 'group' ? 'group' : 'private';
+      const text = typeof input.text === 'string' ? input.text.slice(0, 2000) : '';
+      const outputs = [];
+      let pending = 0; // 挂起中的 RPC（@ai / @send），用于判定脚本是否空闲
+      const runtime = createSigilRuntime({
+        dispatch: async () => ({ status: 'ok' }),
+        log: entry => { if (entry?.level === 'error') outputs.push({ error: entry.message }); },
+        scriptPath: located.path, interpreter: located.interpreter ?? 'sigil-cpp',
+        cwd: located.dir, botId: id, engine: engineApi,
+        onSend: output => { outputs.push(output); },
+        onBusy: delta => { pending += delta; },
+      });
+      runtime.start();
+      // deliver 要求 OneBot 原始事件格式；atSelf 用 @ 段指向机器人（selfId 10000）表达
+      const raw = {
+        post_type: 'message', message_type: type, self_id: 10000, user_id: 10001,
+        message_id: `sim-${Date.now()}`,
+        group_id: type === 'group' ? 100000 : undefined,
+        sender: { nickname: typeof input.nickname === 'string' && input.nickname.trim() ? input.nickname.trim().slice(0, 40) : '测试用户' },
+        message: [...(input.atSelf === true && type === 'group' ? [{ type: 'at', data: { qq: '10000' } }] : []),
+                  { type: 'text', data: { text: text.trim() } }],
+        time: Math.floor(Date.now() / 1000),
+      };
+      runtime.deliver(raw);
+      // 等 pending 归零（事件处理完、所有 RPC 回答完）再收结果
+      const done = new Promise(resolve => {
+        const started = Date.now();
+        let stableSince = 0;
+        const timer = setInterval(() => {
+          const stats = runtime.status();
+          const idle = stats.events > 0 && pending === 0;
+          if (idle) { if (!stableSince) stableSince = Date.now(); }
+          else stableSince = 0;
+          if ((stableSince && Date.now() - stableSince > 800) || Date.now() - started > 90000) {
+            clearInterval(timer);
+            runtime.stop();
+            resolve({ matched: ['脚本试运行完成'], outputs, runs: [] });
+          }
+        }, 150);
+      });
+      return done;
+    },
     runsOf(id) { return [...(runs.get(id) ?? [])]; },
     memoryOf,
     /** 删除 Bot 后释放它的内存状态（文件由 store.remove 删除）。 */
@@ -190,4 +293,5 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
     status: () => ({ active, ...stats }),
     close() { closed = true; for (const memory of memories.values()) memory.close(); },
   };
+  return engineApi;
 }

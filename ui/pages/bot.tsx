@@ -120,11 +120,14 @@ function TestPanel({ bot }: { bot: Bot }) {
     } catch (error) { toast.error('试运行失败', (error as Error).message); }
     finally { setBusy(false); }
   }
+  const scriptMode = bot.mode === 'script';
   const needsAi = ai.data && !(ai.data.apiKeySet && ai.data.model);
   return <div className="grid gap-6">
     <Card>
-      <CardHeader><div className="grid gap-0.5"><CardTitle><FlaskConical className="size-4 text-muted-foreground" aria-hidden />试运行</CardTitle>
-        <CardDescription>模拟收到一条消息，看看 Bot 会怎么做。<strong className="font-medium text-foreground">不会真的发送 QQ 消息</strong>，但会真实调用 AI（用测试会话的记忆）。</CardDescription></div></CardHeader>
+      <CardHeader><div className="grid gap-0.5"><CardTitle><FlaskConical className="size-4 text-muted-foreground" aria-hidden />试运行{scriptMode && <Badge tone="primary">脚本模式</Badge>}</CardTitle>
+        <CardDescription>{scriptMode
+          ? '把这条消息投给 Sigil 脚本跑一遍：脚本里的 @send 会被拦截显示在这里，不会真的发送 QQ 消息；@ai 仍然真实调用（用测试会话的记忆）。'
+          : '模拟收到一条消息，看看 Bot 会怎么做。不会真的发送 QQ 消息，但会真实调用 AI（用测试会话的记忆）。'}</CardDescription></div></CardHeader>
       <CardContent className="grid gap-4">
         {needsAi && <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-caption"><CircleAlert className="size-4 text-warning" aria-hidden />还没有配置 AI（Key 或模型），用到 AI 的积木会失败。<Button variant="link" size="xs" onClick={() => navigate('/ai')}>去配置</Button></div>}
         <div className="flex flex-wrap items-end gap-4">
@@ -134,8 +137,10 @@ function TestPanel({ bot }: { bot: Bot }) {
         <Field label="消息内容" htmlFor="sim-text"><Textarea id="sim-text" rows={2} value={message} maxLength={2000} onChange={event => setMessage(event.target.value)} /></Field>
         <div><Button onClick={run} loading={busy}><FlaskConical />运行</Button></div>
         {result && <div className="grid gap-3 rounded-lg border bg-muted/30 p-3.5" role="region" aria-label="试运行结果">
-          <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">触发了：</span>
-            {result.matched.length ? result.matched.map((name, index) => <Badge key={index} tone="primary">{triggerNames[name] ?? name}</Badge>) : <span className="text-muted-foreground">没有匹配的触发积木（检查触发条件、群聊/私聊范围，或是否勾选了 @）</span>}</div>
+          <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">{scriptMode ? '脚本输出：' : '触发了：'}</span>
+            {scriptMode ? result.matched.map((name, index) => <Badge key={index} tone="primary">{name}</Badge>)
+              : result.matched.length ? result.matched.map((name, index) => <Badge key={index} tone="primary">{triggerNames[name] ?? name}</Badge>)
+              : <span className="text-muted-foreground">没有匹配的触发积木（检查触发条件、群聊/私聊范围，或是否勾选了 @）</span>}</div>
           {result.outputs.map((output, index) => <div key={index} className="grid max-w-xl gap-1">
             <span className="text-xs text-muted-foreground">将发送到{output.target.type === 'group' ? '群' : '私聊'} · {output.segments.map(segment => segment.type).join(' + ')}</span>
             <div className="whitespace-pre-wrap break-words rounded-xl bg-card p-3 text-sm shadow-sm">{output.text || <span className="text-muted-foreground">（{output.segments[0]?.type} 消息段）</span>}</div></div>)}

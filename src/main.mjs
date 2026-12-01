@@ -64,6 +64,12 @@ let botLog = () => {};
 const botStore = createBotStore({ dir: join(dataDir, 'bot') });
 const botAI = createAIClient({ settings: () => botStore.readAi() });
 const botEngine = createBotEngine({ store: botStore, ai: botAI, dispatch: request => botDispatch(request), log: entry => botLog(entry) });
+// 脚本试运行需要知道脚本位置与解释器（engine 不关心目录布局）
+botEngine.setSigilHooks({ scriptFor: botId => {
+  const dir = scriptsDirFor(botId);
+  const path = scriptOf(botId);
+  return path ? { path, dir, interpreter: savedConfig?.sigil?.interpreter || 'sigil-cpp' } : null;
+} });
 // Sigil 脚本运行时：配置里启用后才会 spawn 解释器进程；消息与图形化 Bot 并行分发。
 const sigilRuntimes = new Map(); // botId → runtime
 function sigilLog(entry) {

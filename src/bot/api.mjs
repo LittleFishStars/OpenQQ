@@ -105,7 +105,11 @@ export function createBotApi({ store, engine, ai, image = createImageClient({ se
       return result;
     },
     'POST delete': ({ bot }) => { engine.forget(bot.id); store.remove(bot.id); return { ok: true }; },
-    'POST simulate': ({ bot, body }) => engine.simulate(bot.id, body),
+    'POST simulate': ({ bot, body }) => {
+      // 统一测试入口：mode=script 走脚本试运行（发送被拦截），blocks 走积木模拟
+      if (bot.mode === 'script') return engine.simulateScript(bot.id, body);
+      return engine.simulate(bot.id, body);
+    },
     'GET runs': ({ bot }) => ({ runs: engine.runsOf(bot.id) }),
     'GET memory': ({ bot }) => {
       const memory = engine.memoryOf(bot.id);

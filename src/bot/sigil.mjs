@@ -30,7 +30,7 @@ function parseTarget(target, type) {
 	return { group: type === undefined ? true : type === 'group' || type === 'g' || type === true, id };
 }
 
-export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, interpreter = 'sigil-cpp', cwd, botId = null, engine = null }) {
+export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, interpreter = 'sigil-cpp', cwd, botId = null, engine = null, onSend = null, onBusy = null } = {}) {
 	let child = null;
 	let buffer = '';
 	let stopping = false;
@@ -48,6 +48,15 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 	async function answer(message) {
 		const name = String(message.rpc ?? '');
 		const args = Array.isArray(message.args) ? message.args : [];
+		const named = message.named && typeof message.named === 'object' ? message.named : null;
+		// 命名实参（@send(target: x, ...) / @send(target = x, ...)）按宿主签名补进位置参数
+		if (named && name === 'send') {
+			const order = ['target', 'kind', 'text', 'quote', 'quoteId', 'at', 'atUser'];
+			for (let i = 0; i < order.length; i++) if (args[i] === undefined && named[order[i]] !== undefined) args[i] = named[order[i]];
+		} else if (named && name === 'ai' && named.content !== undefined) {
+			args[0] = named.content;
+		}
+		onBusy?.(1); // RPC 开始：脚本忙
 		const chatKey = String(message.token ?? message.chatKey ?? '');
 		const ctx = chats.get(chatKey) ?? null;
 		try {
@@ -64,21 +73,21 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 			if (name === 'memory.set') {
 				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
 				if (typeof args[0] !== 'string' || !args[0].trim()) throw new Error('记忆名称不能为空');
-				engine.memoryOf(botId).setNote('bot', '', args[0].trim(), String(args[1] ?? ''));
+				engine.memorySet({ botId, key: args[0].trim(), value: String(args[1] ?? '') });
 				return reply(message.id, null);
 			}
 			if (name === 'memory.get') {
 				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
-				return reply(message.id, engine.memoryOf(botId).getNote('bot', '', String(args[0] ?? '')));
+				return reply(message.id, engine.memoryGet({ botId, key: String(args[0] ?? '') }));
 			}
 			if (name === 'memory.forget') {
 				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
-				engine.memoryOf(botId).deleteNote('bot', '', String(args[0] ?? ''));
+				engine.memoryForget({ botId, key: String(args[0] ?? '') });
 				return reply(message.id, null);
 			}
 			if (name === 'memory.clear') {
 				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
-				engine.memoryOf(botId).clearChat(chatKey);
+				engine.memoryClear({ botId, chatKey });
 				return reply(message.id, null);
 			}
 			if (name === 'chat.save') {
@@ -110,6 +119,12 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 				const params = target.group
 					? { group_id: target.id, message: segments }
 					: { user_id: target.id, message: segments };
+				if (onSend) {
+					// 测试模式：不真的发 QQ 消息，把将要发送的内容交给调用方记录
+					onSend({ target: target.group ? { type: 'group', id: target.id } : { type: 'private', id: target.id }, segments, text: segments.filter(seg => seg.type === 'text').map(seg => seg.data.text).join('') });
+					stats.sent++;
+					return reply(message.id, null);
+				}
 				const response = await dispatch({ action: target.group ? 'send_group_msg' : 'send_private_msg', params });
 				if (response?.status !== 'ok') throw new Error(`发送失败：${response?.message ?? response?.retcode ?? '未知原因'}`);
 				stats.sent++;
@@ -120,6 +135,8 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 			stats.errors++;
 			log({ type: 'sigil', level: 'warn', message: `@${name} 失败：${error?.message ?? error}` });
 			fail(message.id, error?.message ?? String(error));
+		} finally {
+			onBusy?.(-1); // RPC 结束（含失败）：回到空闲
 		}
 	}
 
