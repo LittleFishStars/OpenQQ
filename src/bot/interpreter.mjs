@@ -175,6 +175,14 @@ export async function runHat(hat, { event, args = '', services, budget: override
       }
       case 'oq_var_get': return variables.get(fields.VAR) ?? '';
       case 'oq_mem_get': return services.memory.get(fields.SCOPE, memoryKey(await input('KEY')));
+      case 'oq_exec': {
+        const command = await evaluate(inputs.CMD);
+        const result = await services.exec.run({ command: String(command ?? '') });
+        if (result.code !== 0) throw new BotRunError('invalid', `命令退出码 ${result.code}${result.stderr ? '：' + result.stderr.slice(0, 300) : ''}`);
+        if (!variables.has(fields.VAR) && variables.size >= budget.variables) throw new BotRunError('invalid', `变量最多 ${budget.variables} 个`);
+        variables.set(fields.VAR, text(result.stdout));
+        return;
+      }
       case 'oq_ai_ask': {
         const prompt = text(await input('PROMPT')).trim();
         if (!prompt) return '';

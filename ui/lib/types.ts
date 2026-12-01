@@ -77,6 +77,8 @@ export interface OpenQQConfig {
   reverseWs: ReverseConfig[];
   http: { enabled: boolean; host: '127.0.0.1' | '0.0.0.0'; port: number };
   httpPost: HttpPostConfig[];
+  sigil?: { enabled: boolean; interpreter: string };
+  sandbox?: { enabled: boolean; timeoutSec: number; maxOutputBytes: number };
 }
 
 export interface Detected {

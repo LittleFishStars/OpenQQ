@@ -23,6 +23,7 @@ import { createImageClient } from './bot/image.mjs';
 import { createBotEngine } from './bot/engine.mjs';
 import { createBotApi } from './bot/api.mjs';
 import { createSigilRuntime } from './bot/sigil.mjs';
+import { prepareSandboxDir } from './bot/sandbox.mjs';
 import { createScriptStore } from './bot/scripts.mjs';
 
 const projectDir = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -65,6 +66,7 @@ const botStore = createBotStore({ dir: join(dataDir, 'bot') });
 const botAI = createAIClient({ settings: () => botStore.readAi() });
 const botEngine = createBotEngine({ store: botStore, ai: botAI, dispatch: request => botDispatch(request), log: entry => botLog(entry) });
 // 脚本试运行需要知道脚本位置与解释器（engine 不关心目录布局）
+botEngine.setSandboxHooks({ dirFor: botId => prepareSandboxDir(join(dataDir, 'sandbox'), botId), settings: () => savedConfig?.sandbox ?? { enabled: false, timeoutSec: 20, maxOutputBytes: 65536 } });
 botEngine.setSigilHooks({ scriptFor: botId => {
   const dir = scriptsDirFor(botId);
   const path = scriptOf(botId);

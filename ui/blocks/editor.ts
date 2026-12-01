@@ -31,7 +31,7 @@ if (nonce) {
 // ---- 积木颜色 -------------------------------------------------------------------------------------------------------
 const palette = {
   events: '#D99A00', control: '#E0792B', sensing: '#2E9BD6', operator: '#3AA75A',
-  variable: '#E8801A', send: '#8F6BE0', ai: '#3B6FE0', memory: '#D9467A',
+  variable: '#E8801A', send: '#8F6BE0', ai: '#3B6FE0', memory: '#D9467A', exec: '#5B8A72',
 };
 const blockStyles = Object.fromEntries(Object.entries(palette).map(([name, colour]) => [`oq_${name}`, { colourPrimary: colour, ...(name === 'events' ? { hat: 'cap' } : {}) }]));
 const categoryStyles = Object.fromEntries(Object.entries(palette).map(([name, colour]) => [`oq_${name}_category`, { colour }]));
@@ -90,6 +90,9 @@ const toolbox = {
     category('AI', 'ai', [
       item('oq_ai_reply', undefined, { PROMPT: info('text') }),
       item('oq_ai_ask', undefined, { PROMPT: info('text') }),
+    ]),
+    category('沙盒', 'exec', [
+      item('oq_exec', undefined, { CMD: text('date') }),
     ]),
     category('记忆', 'memory', [
       item('oq_mem_set', undefined, { KEY: text('名字'), VALUE: text('') }),

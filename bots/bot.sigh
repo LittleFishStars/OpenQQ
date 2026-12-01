@@ -33,4 +33,9 @@
 /// :quoteId 被引用的消息 ID
 /// :at 是否 at
 /// :atUser 被 at 的人的 QQ 号
+/// 在沙盒里执行一条命令，返回 stdout（非零退出码会抛错，stderr 附在错误里）
+/// :command 要执行的命令（sh -c 语法）
+/// :timeoutSec 可选超时秒数（默认与全局配置一致，最长 120）
+/// 命令以 nobody 身份在 Bot 专属沙盒目录里运行：只能写 work/，读不了 Bot 数据与配置
+@exec(command: str, timeoutSec: num) -> str;
 @send(target: str, kind: str, text: str, quote: bool, quoteId: str, at: bool, atUser: str) -> null;

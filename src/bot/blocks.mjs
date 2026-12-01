@@ -67,6 +67,9 @@ export const blockDefinitions = [
   stmt('oq_var_set', '把 %1 设为 %2', [{ type: 'field_variable', name: 'VAR', variable: '变量' }, text('VALUE')], 'oq_variable', '变量只在本次运行内有效'),
   stmt('oq_var_change', '把 %1 增加 %2', [{ type: 'field_variable', name: 'VAR', variable: '变量' }, text('DELTA')], 'oq_variable', '变量按数字加上一个数'),
 
+  // ---- 沙盒（需在设置页开启）----
+  stmt('oq_exec', '在沙盒执行 %1 结果存入 %2', [text('CMD'), { type: 'field_variable', name: 'VAR', variable: '输出' }], 'oq_exec', '命令以 nobody 身份在 Bot 沙盒目录运行，只能写沙盒目录；需在设置页开启'),
+
   // ---- 发送 ----
   stmt('oq_reply', '回复 %1 @发送者 %2 引用原消息 %3', [text('TEXT'), bool('AT'), bool('QUOTE')], 'oq_send', '发到收到消息的那个会话', { inputsInline: true }),
   stmt('oq_send_to', '发送到 %1 号码 %2 内容 %3', [

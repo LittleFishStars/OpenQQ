@@ -7,6 +7,7 @@ import { createRateLimiter } from './limits.mjs';
 import { createMemory } from './memory.mjs';
 import { buildMessages } from './persona.mjs';
 import { createSigilRuntime } from './sigil.mjs';
+import { runInSandbox } from './sandbox.mjs';
 
 const RUN_HISTORY = 50;
 const MAX_QUEUE = 5;
@@ -20,6 +21,7 @@ const summaryPrompt = [
 
 export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () => new Date(), random = Math.random, concurrency = 8, budget, memoryOptions = {}, maxEventAge = 120 } = {}) {
   const sigilHooks = { scriptFor: null }; // main 接线：scriptFor(botId) → { path, dir, interpreter }
+  const sandboxHooks = { dirFor: null, settings: () => ({ enabled: false, timeoutSec: 20, maxOutputBytes: 65536 }) }; // main 接线
   const memories = new Map();
   const programs = new Map();
   const runs = new Map();
@@ -67,6 +69,11 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
     return {
       services: {
         now, random,
+        exec: {
+          async run({ command, timeoutSec }) {
+            return sandboxExec(bot.id, command, timeoutSec);
+          },
+        },
         async send({ target, segments }) {
           if (outbox) { outbox.push({ target, segments }); return; }
           if (!limiter.take('send:' + bot.id, bot.limits.sendsPerMinute, 60_000)) throw new BotRunError('rate', `发送太频繁（每分钟最多 ${bot.limits.sendsPerMinute} 条），已跳过`);
@@ -187,6 +194,26 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
     },
     /** main 接线：给脚本试运行提供脚本定位 */
     setSigilHooks(hooks) { if (hooks?.scriptFor) sigilHooks.scriptFor = hooks.scriptFor; },
+    /** main 接线：沙盒目录定位与全局配置 */
+    setSandboxHooks(hooks) { if (hooks?.dirFor) sandboxHooks.dirFor = hooks.dirFor; if (hooks?.settings) sandboxHooks.settings = hooks.settings; },
+    /**
+     * 沙盒执行命令：脚本 @exec 与积木共用。
+     * 未启用/未接线时抛错；命令在 Bot 专属沙盒目录降权执行，返回 { stdout, stderr, code, timedOut, truncated }。
+     */
+    async sandboxExec(id, command, timeoutSec) {
+      const bot = store.get(id);
+      if (!bot) throw new Error('Bot 不存在');
+      const settings = sandboxHooks.settings();
+      if (!settings.enabled || !sandboxHooks.dirFor) throw new Error('沙盒未启用（设置页开启后可用）');
+      if (typeof command !== 'string' || !command.trim()) throw new Error('命令不能为空');
+      const { work } = sandboxHooks.dirFor(id);
+      const result = await runInSandbox({
+        workDir: work, command: command.slice(0, 4000),
+        timeoutSec: Math.min(Number(timeoutSec) || settings.timeoutSec, settings.timeoutSec),
+        maxOutputBytes: settings.maxOutputBytes,
+      });
+      return result;
+    },
     /** 脚本 @chat.save：按消息 ID 把最近消息存进会话记忆 */
     rememberMessage({ botId, chatKey, messageId, chatType, chatId, nickname, userId, text }) {
       const bot = store.get(botId);

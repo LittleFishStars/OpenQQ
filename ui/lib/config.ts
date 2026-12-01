@@ -60,7 +60,10 @@ export function cleanConfig(config: OpenQQConfig): OpenQQConfig {
     ws: { enabled: config.ws.enabled, host: config.ws.host, port: Number(config.ws.port) },
     reverseWs: config.reverseWs.filter(item => item.url.trim()).map((item): ReverseConfig => ({ enabled: item.enabled, url: item.url.trim(), token: item.token })),
     http: { enabled: config.http.enabled, host: config.http.host, port: Number(config.http.port) },
-    httpPost: config.httpPost.filter(item => item.url.trim()).map((item): HttpPostConfig => ({ enabled: item.enabled, url: item.url.trim(), secret: item.secret })) };
+    httpPost: config.httpPost.filter(item => item.url.trim()).map((item): HttpPostConfig => ({ enabled: item.enabled, url: item.url.trim(), secret: item.secret })),
+    // 透传可选段：sigil（脚本解释器）与 sandbox（命令沙盒），缺失时后端用默认值
+    ...(config.sigil ? { sigil: config.sigil } : {}),
+    ...(config.sandbox ? { sandbox: config.sandbox } : {}) };
 }
 
 export const httpAddress = (config: Pick<OpenQQConfig, 'http'>) => `http://${config.http.host === '0.0.0.0' ? '<局域网 IP>' : '127.0.0.1'}:${config.http.port}/`;

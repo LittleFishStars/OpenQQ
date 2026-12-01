@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { normalizeSandboxSettings } from './bot/sandbox.mjs';
 import { readFileSync, mkdirSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { isUncPath } from './env.mjs';
@@ -18,6 +19,7 @@ export function defaultConfig(detected = {}) {
     httpPost: [],
     // Sigil 脚本 Bot：脚本归属各自 Bot（data/bot/bots/<id>/scripts），这里只放总开关与解释器
     sigil: { enabled: false, interpreter: 'sigil-cpp' },
+    sandbox: { enabled: false, timeoutSec: 20, maxOutputBytes: 65536 },
   };
 }
 
@@ -57,6 +59,7 @@ export function validateConfig(value) {
   });
   if (!value.ws.enabled && !reverseWs.some(item => item.enabled) && !http.enabled && !httpPost.some(item => item.enabled)) fail('请至少启用一种接入方式');
   const sigil = value.sigil ?? { enabled: false, interpreter: 'sigil-cpp' };
+  const sandbox = normalizeSandboxSettings(value.sandbox);
   if (typeof sigil.enabled !== 'boolean') fail('sigil.enabled 必须是布尔值');
   if (typeof sigil.interpreter !== 'string' || !sigil.interpreter.trim() || sigil.interpreter.length > 1024) fail('sigil.interpreter 路径无效');
   if (value.heartbeatInterval !== undefined && (!Number.isInteger(value.heartbeatInterval) || value.heartbeatInterval < 1000 || value.heartbeatInterval > 600000)) {
@@ -78,6 +81,7 @@ export function validateConfig(value) {
     http: { enabled: http.enabled, host: http.host, port: http.port },
     httpPost,
     sigil: { enabled: sigil.enabled, interpreter: sigil.interpreter },
+    sandbox: { enabled: sandbox.enabled, timeoutSec: sandbox.timeoutSec, maxOutputBytes: sandbox.maxOutputBytes },
     ...(value.heartbeatInterval !== undefined ? { heartbeatInterval: value.heartbeatInterval } : {}),
     ...(value.reconnectInterval !== undefined ? { reconnectInterval: value.reconnectInterval } : {}),
     ...(value.reportSelfMessage !== undefined ? { reportSelfMessage: value.reportSelfMessage } : {}),

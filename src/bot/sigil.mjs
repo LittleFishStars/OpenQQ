@@ -103,6 +103,14 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 				const removed = engine.forgetMessage({ botId, chatKey, messageId: String(args[0] ?? '') });
 				return reply(message.id, removed);
 			}
+			if (name === 'exec') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				const command = String(args[0] ?? '');
+				const result = await engine.sandboxExec(botId, command, Number(args[1]) || undefined);
+				if (result.timedOut) throw new Error('沙盒命令超时');
+				if (result.code !== 0) throw new Error(`命令退出码 ${result.code}${result.stderr ? '：' + result.stderr.slice(0, 500) : ''}`);
+				return reply(message.id, result.stdout);
+			}
 			if (name === 'chat.summary') {
 				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
 				return reply(message.id, await engine.chatSummary({ botId, chatKey }));

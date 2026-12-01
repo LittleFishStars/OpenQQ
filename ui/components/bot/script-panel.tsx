@@ -38,6 +38,8 @@ const HOST_EXPORTS = `// ${'{name}'} 的外部接口声明
 @chat.save(messageId: str) -> null;
 @chat.remove(messageId: str) -> bool;
 @chat.summary() -> str;
+/// 在沙盒里执行一条命令（需在设置页开启沙盒），返回 stdout
+@exec(command: str, timeoutSec: num) -> str;
 @send(target: str, kind: str, text: str, quote: bool, quoteId: str, at: bool, atUser: str) -> null;`;
 
 /** 积木/脚本模式切换：放在「程序」面板头部，一键切换并联动运行时 */

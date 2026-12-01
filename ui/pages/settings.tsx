@@ -112,6 +112,29 @@ export default function Settings() {
           </div>
         </Section>
 
+        <Section icon={ShieldCheck} title="命令沙盒" description="允许积木和脚本执行 shell 命令；默认关闭">
+          <div className="divide-y">
+            <div className="pb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="grid gap-0.5">
+                <span className="text-sm font-medium">启用命令沙盒</span>
+                <span className="text-caption text-muted-foreground">开启后脚本可用 @exec、积木可用「在沙盒执行」块。命令以 nobody 身份在 Bot 专属沙盒目录（data/sandbox/&lt;botId&gt;/work）里运行：读不了 Bot 数据与配置，受进程数 / CPU / 输出限制，网络不受限。</span>
+              </div>
+              <Switch checked={Boolean(draft.sandbox?.enabled)} aria-label="启用命令沙盒"
+                onCheckedChange={enabled => config.update(next => { next.sandbox = { enabled, timeoutSec: next.sandbox?.timeoutSec ?? 20, maxOutputBytes: next.sandbox?.maxOutputBytes ?? 65536 }; })} />
+            </div>
+            {Boolean(draft.sandbox?.enabled) && <div className="pb-4 grid gap-4 sm:grid-cols-2">
+              <Field label="超时秒数" htmlFor="sandbox-timeout" description="单条命令最长运行时间（1~120 秒，超时强杀）。">
+                <Input id="sandbox-timeout" inputMode="numeric" className="w-32 font-mono" value={String(draft.sandbox?.timeoutSec ?? 20)}
+                  onChange={event => config.update(next => { next.sandbox = { enabled: true, timeoutSec: Number(event.target.value.replace(/\D/g, '')) || 20, maxOutputBytes: next.sandbox?.maxOutputBytes ?? 65536 }; })} />
+              </Field>
+              <Field label="输出上限（字节）" htmlFor="sandbox-cap" description="stdout+stderr 合计超过即截断并终止（1024~524288）。">
+                <Input id="sandbox-cap" inputMode="numeric" className="w-40 font-mono" value={String(draft.sandbox?.maxOutputBytes ?? 65536)}
+                  onChange={event => config.update(next => { next.sandbox = { enabled: true, timeoutSec: next.sandbox?.timeoutSec ?? 20, maxOutputBytes: Number(event.target.value.replace(/\D/g, '')) || 65536 }; })} />
+              </Field>
+            </div>}
+          </div>
+        </Section>
+
         <Section icon={Database} title="数据与保留" description="OpenQQ 本身不持久化消息内容；图形化 Bot 的记忆除外">
           <DescriptionList items={[
             ['事件与日志', '服务端内存中保留最近 200 条（不超过 2 MiB），重启后清空'],
