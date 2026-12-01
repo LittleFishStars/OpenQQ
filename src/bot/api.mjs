@@ -111,6 +111,7 @@ export function createBotApi({ store, engine, ai, image = createImageClient({ se
       return engine.simulate(bot.id, body);
     },
     'GET runs': ({ bot }) => ({ runs: engine.runsOf(bot.id) }),
+    'GET logs': ({ bot }) => ({ logs: engine.logsOf(bot.id) }),
     'GET memory': ({ bot }) => {
       const memory = engine.memoryOf(bot.id);
       return { stats: memory.stats(), chats: memory.listChats(), notes: memory.notesFor(''), limits: memory.limits };

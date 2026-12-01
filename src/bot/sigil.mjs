@@ -103,6 +103,14 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 				const removed = engine.forgetMessage({ botId, chatKey, messageId: String(args[0] ?? '') });
 				return reply(message.id, removed);
 			}
+			if (name === 'log') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				const level = ['info', 'warn', 'error'].includes(String(args[0])) ? String(args[0]) : 'info';
+				// 注意：日志文本不能叫 message —— 会遮蔽外层 RPC 消息对象（含回包 id），导致永不回包
+				const text = String(args[1] ?? args[0] ?? '');
+				engine.pushLog(botId, level, text);
+				return reply(message.id, null);
+			}
 			if (name === 'exec') {
 				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
 				const command = String(args[0] ?? '');

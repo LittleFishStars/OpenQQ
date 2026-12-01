@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, writeFileSync, renameSync, readFileSync, createWriteStream } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync, renameSync, readFileSync, createWriteStream, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, resolve } from 'node:path';
@@ -92,8 +92,13 @@ function scriptsDirFor(botId) {
 function scriptOf(botId) {
   const dir = scriptsDirFor(botId);
   try {
-    const first = readdirSync(dir).find(name => name.endsWith('.sig'));
-    return first ? join(dir, first) : null;
+    // 稳定选 hello.sig；没有就用修改时间最新的 .sig（用户可能重命名主脚本）
+    const hello = join(dir, 'hello.sig');
+    if (existsSync(hello)) return hello;
+    const names = readdirSync(dir).filter(name => name.endsWith('.sig') && name !== 'bot.sigh')
+      .map(name => ({ name, mtime: statSync(join(dir, name)).mtimeMs }))
+      .sort((a, b) => b.mtime - a.mtime);
+    return names[0] ? join(dir, names[0].name) : null;
   } catch { return null; }
 }
 

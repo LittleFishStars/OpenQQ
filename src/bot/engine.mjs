@@ -10,6 +10,7 @@ import { createSigilRuntime } from './sigil.mjs';
 import { runInSandbox } from './sandbox.mjs';
 
 const RUN_HISTORY = 50;
+const LOG_HISTORY = 200; // 每个 Bot 的脚本/积木日志环形缓冲上限
 const MAX_QUEUE = 5;
 const MAX_ANSWER = 20_000;
 
@@ -28,6 +29,15 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
   const queues = new Map();
   const limiter = createRateLimiter({ now: () => now().getTime() });
   const stats = { events: 0, runs: 0, errors: 0, limited: 0, dropped: 0 };
+  const logs = new Map(); // botId → [{ time, level, message }]
+  /** Bot 级日志（脚本 @log / 积木日志块 / 引擎事件），环形缓冲，GET /logs 读取 */
+  function pushLog(id, level, message) {
+    if (!['info', 'warn', 'error'].includes(level)) level = 'info';
+    let list = logs.get(id);
+    if (!list) { list = []; logs.set(id, list); }
+    list.push({ time: now().toISOString(), level, message: String(message).slice(0, 2000) });
+    if (list.length > LOG_HISTORY) list.splice(0, list.length - LOG_HISTORY);
+  }
   let active = 0;
   let closed = false;
 
@@ -73,6 +83,9 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
           async run({ command, timeoutSec }) {
             return sandboxExec(bot.id, command, timeoutSec);
           },
+        },
+        log: {
+          write(level, message) { pushLog(bot.id, level, message); },
         },
         async send({ target, segments }) {
           if (outbox) { outbox.push({ target, segments }); return; }
@@ -304,7 +317,7 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
           const idle = stats.events > 0 && pending === 0;
           if (idle) { if (!stableSince) stableSince = Date.now(); }
           else stableSince = 0;
-          if ((stableSince && Date.now() - stableSince > 800) || Date.now() - started > 90000) {
+          if ((stableSince && Date.now() - stableSince > 2000) || Date.now() - started > 90000) {
             clearInterval(timer);
             runtime.stop();
             resolve({ matched: ['脚本试运行完成'], outputs, runs: [] });
@@ -314,9 +327,12 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
       return done;
     },
     runsOf(id) { return [...(runs.get(id) ?? [])]; },
+    /** 写一条 Bot 日志（脚本/积木经 services.log 调用） */
+    pushLog(id, level, message) { pushLog(id, level, message); },
+    logsOf(id) { return [...(logs.get(id) ?? [])]; },
     memoryOf,
     /** 删除 Bot 后释放它的内存状态（文件由 store.remove 删除）。 */
-    forget(id) { memories.get(id)?.close(); memories.delete(id); programs.delete(id); runs.delete(id); limiter.reset(`send:${id}`); limiter.reset(`ai:${id}`); },
+    forget(id) { memories.get(id)?.close(); memories.delete(id); programs.delete(id); runs.delete(id); logs.delete(id); limiter.reset(`send:${id}`); limiter.reset(`ai:${id}`); },
     status: () => ({ active, ...stats }),
     close() { closed = true; for (const memory of memories.values()) memory.close(); },
   };

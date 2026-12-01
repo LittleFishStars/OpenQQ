@@ -39,6 +39,8 @@ const HOST_EXPORTS = `// ${'{name}'} 的外部接口声明
 @chat.remove(messageId: str) -> bool;
 @chat.summary() -> str;
 /// 在沙盒里执行一条命令（需在设置页开启沙盒），返回 stdout
+/// 写一条 Bot 运行日志（level: info/warn/error，Bot 页可见）
+@log(level: str, message: str) -> null;
 @exec(command: str, timeoutSec: num) -> str;
 @send(target: str, kind: str, text: str, quote: bool, quoteId: str, at: bool, atUser: str) -> null;`;
 

@@ -275,6 +275,11 @@ export async function runHat(hat, { event, args = '', services, budget: override
       case 'oq_mem_clear_chat':
         services.memory.clearChat();
         return;
+      case 'oq_log': {
+        const message = text(await evaluate(inputs.MSG));
+        services.log.write(fields.LEVEL, message);
+        return;
+      }
       default: throw new BotRunError('invalid', `不能作为语句使用的积木「${node.type}」`);
     }
   }

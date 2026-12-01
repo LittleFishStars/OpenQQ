@@ -56,6 +56,8 @@ export const useImageSettings = () => useQuery({ queryKey: ['bot-image'], queryF
 export const useAds = () => useQuery({ queryKey: ['bot-ads'], queryFn: () => request<AdSettings>('/api/bot/ads'), staleTime: 60_000 });
 export const useBotList = () => useQuery({ queryKey: ['bot-list'], queryFn: () => request<BotList>('/api/bot/bots'), refetchInterval: 15_000 });
 export const useBot = (id: string | null) => useQuery({ queryKey: ['bot', id], enabled: Boolean(id), queryFn: async () => (await request<{ bot: Bot }>(`/api/bot/bots/${id}`)).bot });
+export interface LogEntry { time: string; level: 'info' | 'warn' | 'error'; message: string }
+export const useBotLogs = (id: string | null) => useQuery({ queryKey: ['bot-logs', id], enabled: Boolean(id), refetchInterval: 4000, queryFn: async () => (await request<{ logs: LogEntry[] }>(`/api/bot/bots/${id}/logs`)).logs });
 export const useRuns = (id: string | null) => useQuery({ queryKey: ['bot-runs', id], enabled: Boolean(id), refetchInterval: 4000, queryFn: async () => (await request<{ runs: RunRecord[] }>(`/api/bot/bots/${id}/runs`)).runs });
 export const useMemoryOverview = (id: string | null) => useQuery({ queryKey: ['bot-memory', id], enabled: Boolean(id), queryFn: () => request<MemoryOverview>(`/api/bot/bots/${id}/memory`) });
 

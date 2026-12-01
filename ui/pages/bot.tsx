@@ -4,7 +4,7 @@ import { Blocks, Bot as BotIcon, Brain, CircleAlert, FlaskConical, Plus, Save, S
 import { request } from '../lib/api';
 import { navigate, setSearchParam, useSearchParam } from '../lib/router';
 import { cn } from '../lib/utils';
-import { triggerNames, useAiSettings, useBot, useBotActions, useBotList, useRuns, type Bot, type BotList, type RunRecord, type SimulateResult } from '../lib/bot';
+import { triggerNames, useAiSettings, useBot, useBotActions, useBotList, useBotLogs, useRuns, type Bot, type BotList, type LogEntry, type RunRecord, type SimulateResult } from '../lib/bot';
 import { BlockEditor, type EditorHandle } from '../components/bot/block-editor';
 import { MemoryPanel, PersonaPanel, RulesPanel } from '../components/bot/panels';
 import { ModeSwitch, ScriptPanel } from '../components/bot/script-panel';
@@ -103,6 +103,20 @@ function RunList({ runs }: { runs: RunRecord[] }) {
   </li>)}</ul>;
 }
 
+const levelTone = { info: 'neutral', warn: 'warning', error: 'destructive' } as const;
+const levelText = { info: '信息', warn: '警告', error: '错误' } as const;
+
+function LogList({ logs }: { logs: LogEntry[] }) {
+  if (!logs.length) return <p className="rounded-lg border border-dashed p-4 text-center text-caption text-muted-foreground">还没有日志。脚本里用 @log('info', '内容') 或积木「写日志」块写一条试试。</p>;
+  return <ul className="divide-y rounded-lg border">{logs.map((entry, index) => <li key={index} className="grid gap-1 px-3.5 py-2.5 text-sm">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Badge tone={levelTone[entry.level]}>{levelText[entry.level]}</Badge>
+      <span className="break-all whitespace-pre-wrap">{entry.message}</span>
+      <time className="ml-auto text-xs text-muted-foreground tabular" dateTime={entry.time}>{new Date(entry.time).toLocaleTimeString('zh-CN', { hour12: false })}</time>
+    </div>
+  </li>)}</ul>;
+}
+
 function TestPanel({ bot }: { bot: Bot }) {
   const client = useQueryClient();
   const runs = useRuns(bot.id);
@@ -152,7 +166,16 @@ function TestPanel({ bot }: { bot: Bot }) {
       <CardHeader><div className="grid gap-0.5"><CardTitle>运行记录</CardTitle><CardDescription>最近 50 次运行（只保存在内存里，重启后清空）。没有回复时先看这里。</CardDescription></div></CardHeader>
       <CardContent>{runs.isError ? <ErrorState description={(runs.error as Error).message} onRetry={() => runs.refetch()} /> : <RunList runs={runs.data ?? []} />}</CardContent>
     </Card>
+    <LogCard bot={bot} />
   </div>;
+}
+
+function LogCard({ bot }: { bot: Bot }) {
+  const logs = useBotLogs(bot.id);
+  return <Card>
+    <CardHeader><div className="grid gap-0.5"><CardTitle>运行日志</CardTitle><CardDescription>脚本 @log 与积木「写日志」块的输出（最近 200 条，只保存在内存里，重启后清空）。</CardDescription></div></CardHeader>
+    <CardContent>{logs.isError ? <ErrorState description={(logs.error as Error).message} onRetry={() => logs.refetch()} /> : <LogList logs={logs.data ?? []} />}</CardContent>
+  </Card>;
 }
 
 // ---- 页面 -------------------------------------------------------------------------------------------------------------
