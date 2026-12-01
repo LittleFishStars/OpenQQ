@@ -65,10 +65,10 @@ export function ModeSwitch({ bot }: { bot: Bot }) {
 	};
 	// 语义：当前模式的按钮 = 高亮 + 禁用（点了没意义）；另一个 = 可点（点了切换过去）
 	return <span className="ml-2 inline-flex overflow-hidden rounded-md border">
-		<button type="button" disabled={busy || isScript}
+		<button type="button" disabled={busy || !isScript}
 			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', !isScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
 			onClick={switchMode}><Blocks className="size-3" />积木</button>
-		<button type="button" disabled={busy || !isScript}
+		<button type="button" disabled={busy || isScript}
 			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', isScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
 			onClick={switchMode}><Webhook className="size-3" />脚本</button>
 	</span>;
