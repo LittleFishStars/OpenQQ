@@ -46,29 +46,30 @@ export function ModeSwitch({ bot }: { bot: Bot }) {
 	const [busy, setBusy] = useState(false);
 	// 自己拉一份 bot：切换后 invalidate 的缓存会实时灌进来，避免外层 props 滞后
 	const live = useQuery({ queryKey: ['bot', bot.id], queryFn: async () => (await request<{ bot: Bot }>(`/api/bot/bots/${bot.id}`)).bot });
-	const mode = live.data?.mode ?? bot.mode;
-	const toScript = mode !== 'script';
+	const isScript = (live.data?.mode ?? bot.mode) === 'script';
+	const target = isScript ? 'blocks' : 'script';
 	const switchMode = async () => {
-		if (bot.enabled && !window.confirm(toScript
-			? '切换到脚本模式后，这个 Bot 的积木程序将不再响应消息（数据保留），由 Sigil 脚本接管。继续？'
-			: '切换到积木模式后，Sigil 脚本将停止运行（数据保留），由积木程序接管。继续？')) return;
+		if (bot.enabled && !window.confirm(isScript
+			? '切换到积木模式后，Sigil 脚本将停止运行（数据保留），由积木程序接管。继续？'
+			: '切换到脚本模式后，这个 Bot 的积木程序将不再响应消息（数据保留），由 Sigil 脚本接管。继续？')) return;
 		setBusy(true);
 		try {
-			await request(`/api/bot/bots/${bot.id}/mode`, { mode: toScript ? 'script' : 'blocks' });
+			await request(`/api/bot/bots/${bot.id}/mode`, { mode: target });
 			await qc.invalidateQueries({ queryKey: ['bot', bot.id] });
-			toast.success(toScript ? '已切换到脚本模式' : '已切换到积木模式', '启用状态下运行时已联动');
+			toast.success(isScript ? '已切换到积木模式' : '已切换到脚本模式', '启用状态下运行时已联动');
 		} catch (error) {
 			toast.error('切换失败', (error as Error).message);
 		} finally {
 			setBusy(false);
 		}
 	};
+	// 语义：当前模式的按钮 = 高亮 + 禁用（点了没意义）；另一个 = 可点（点了切换过去）
 	return <span className="ml-2 inline-flex overflow-hidden rounded-md border">
-		<button type="button" disabled={busy || !toScript}
-			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', toScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+		<button type="button" disabled={busy || isScript}
+			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', !isScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
 			onClick={switchMode}><Blocks className="size-3" />积木</button>
-		<button type="button" disabled={busy || toScript}
-			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', !toScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+		<button type="button" disabled={busy || !isScript}
+			className={cn('inline-flex items-center gap-1 px-2 py-0.5 text-xs', isScript ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
 			onClick={switchMode}><Webhook className="size-3" />脚本</button>
 	</span>;
 }
