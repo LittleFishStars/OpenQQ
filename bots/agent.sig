@@ -25,8 +25,8 @@ DONE:不再需要工具时，写给用户的最终回复
         let head = "";
         let payload = "";
         try {
-            head = answer[0..4];
-            payload = answer[4..];
+            head = answer[0:4];
+            payload = answer[4:];
         } catch (e) {
             // 输出太短或没按格式 → 当最终回复
             head = "DONE";
