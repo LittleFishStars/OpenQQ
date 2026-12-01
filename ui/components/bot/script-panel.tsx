@@ -15,6 +15,21 @@ interface ListResult { scripts: ScriptItem[]; dir?: string }
 
 const headerFor = (name: string) => name.replace(/\.sig$/, '.sigh');
 
+/** 宿主实际提供的外部接口（与 src/bot/sigil.mjs 保持一致），生成头文件模板用 */
+const HOST_EXPORTS = `# ${'{name}'} 的外部接口声明
+# 触发器（写在脚本里，不属于头文件）：
+#   when @get_message(text: str, nick: str, qq: num, msgId: str, isGroup: bool, groupId: num, atSelf: bool)
+# 宿主导出：
+@ai(content: str) -> str;
+@memory.set(key: str, value: str) -> null;
+@memory.get(key: str) -> str;
+@memory.forget(key: str) -> null;
+@memory.clear() -> null;
+@chat.save(messageId: str) -> null;
+@chat.remove(messageId: str) -> bool;
+@chat.summary() -> str;
+@send(target: str, kind: str, text: str, quote: bool, quoteId: str, at: bool, atUser: str) -> null;`;
+
 export function ScriptPanel({ botId }: { botId: string }) {
 	const [items, setItems] = useState<ScriptItem[] | null>(null);
 	const [dir, setDir] = useState<string>('');
@@ -103,14 +118,14 @@ export function ScriptPanel({ botId }: { botId: string }) {
 			link.href = url; link.download = file.name; link.click();
 			URL.revokeObjectURL(url);
 		} catch (error) {
-			// 头文件还不存在时给一个模板，方便从零写 @导出 声明
-			const template = `# ${current.replace(/\.sig$/, '')}\n\n@send(chat: String, text: String) -> Void;\n@log(text: String) -> Void;\n`;
+			// 头文件还不存在时按宿主真实接口生成模板（与 src/bot/sigil.mjs 一致）
+			const template = HOST_EXPORTS.replace('{name}', current.replace(/\.sig$/, ''));
 			const blob = new Blob([template], { type: 'text/plain;charset=utf-8' });
 			const url = URL.createObjectURL(blob);
 			const link = document.createElement('a');
 			link.href = url; link.download = name; link.click();
 			URL.revokeObjectURL(url);
-			toast.info('已生成头文件模板', '还没有 .sigh，已按常用导出生成一份');
+			toast.info('已生成头文件模板', '按宿主当前提供的外部接口生成，可在编辑器里删减');
 			void error;
 		}
 	}
