@@ -90,6 +90,9 @@ export default function AiPage() {
     }
     return server;
   });
+  // MCP 区独立的「未保存」判定：用户动过列表且与已保存的不同（忽略名称排序）
+  const mcpDirty = mcpDraft !== null && JSON.stringify(mcpPayload().map(item => ({ ...item, apiKey: item.apiKey ? '•' : '' })))
+    !== JSON.stringify((saved.mcpServers ?? []).map(item => ({ ...item, apiKey: item.apiKeySet ? '•' : '' })));
   async function testMcp(index: number) {
     const server = mcpServers[index];
     setMcpBusy(`test-${index}`);
@@ -193,7 +196,12 @@ export default function AiPage() {
             </div>}
           </div>;
         })}
-        {Boolean(mcpDraft) && <div className="flex items-center gap-2 border-t pt-4 text-caption text-muted-foreground"><RefreshCw className="size-3.5" />MCP 配置有改动，点上方「保存」生效（保存后自动重连）。</div>}
+        <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+          <Button onClick={() => save()} loading={busy === 'save'} disabled={!valid || !mcpDirty}>保存 MCP 配置</Button>
+          {mcpDirty
+            ? <span className="flex items-center gap-1.5 text-caption text-muted-foreground"><RefreshCw className="size-3.5" />有改动未保存，保存后自动重连。</span>
+            : <span className="text-caption text-muted-foreground">改动后点左边按钮保存（与上方「保存」等价，都会一起写入 AI 设置）。</span>}
+        </div>
       </CardContent>
     </Card>
 
