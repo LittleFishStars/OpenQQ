@@ -99,7 +99,7 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
             if (!limiter.take('ai:' + bot.id, bot.limits.aiPerMinute, 60_000)) throw new BotRunError('rate', `调用 AI 太频繁（每分钟最多 ${bot.limits.aiPerMinute} 次），已跳过`);
             const messages = buildMessages({ persona: bot.persona, memorySettings: bot.memory, memory, chatKey, chat: event.chat, sender: event.nickname, prompt, now: now() });
             let answer;
-            try { answer = (await ai.chat({ messages, temperature: bot.persona.temperature ?? undefined, timeout })).slice(0, MAX_ANSWER); }
+            try { answer = (await ai.chat({ messages, temperature: bot.persona.temperature ?? undefined, timeout, maxTokens: 4096 })).slice(0, MAX_ANSWER); }
             catch (error) { throw new BotRunError('ai', error instanceof Error ? error.message : 'AI 调用失败'); }
             if (remember && bot.memory.enabled) {
               memory.appendTurns(chatKey, [{ role: 'user', name: event.nickname, text: prompt }, { role: 'assistant', text: answer }]);
@@ -266,7 +266,7 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
       const chat = { type: chatType === 'group' ? 'group' : 'private', id: chatId };
       const messages = buildMessages({ persona: bot.persona, memorySettings: bot.memory, memory, chatKey, chat, sender: nickname || '', prompt, now: now() });
       let answer;
-      try { answer = (await ai.chat({ messages, temperature: bot.persona.temperature ?? undefined, timeout })).slice(0, 4000); }
+      try { answer = (await ai.chat({ messages, temperature: bot.persona.temperature ?? undefined, timeout, maxTokens: 4096 })).slice(0, 4000); }
       catch (error) { throw new Error(error instanceof Error ? error.message : 'AI 调用失败'); }
       if (remember && bot.memory.enabled) {
         memory.appendTurns(chatKey, [{ role: 'user', name: nickname || '', text: prompt }, { role: 'assistant', text: answer }]);
