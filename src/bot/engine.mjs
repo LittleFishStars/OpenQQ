@@ -249,6 +249,24 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
       if (!bot) throw new Error('Bot 不存在');
       return memoryOf(botId).removeTurn(chatKey, messageId);
     },
+    /**
+     * 脚本 @chat.record：把一轮干净的问答写进会话记忆。
+     * agent 循环里的 prompt（协议说明 + 工具往返）属于临时上下文，不该进历史；
+     * 循环结束后用这个接口只记「用户说了什么 + 最终回复」。
+     */
+    recordTurn({ botId, chatKey, userText, replyText, nickname }) {
+      const bot = store.get(botId);
+      if (!bot) throw new Error('Bot 不存在');
+      if (!bot.memory.enabled) return null;
+      const memory = memoryOf(botId);
+      const turns = [];
+      if (typeof userText === 'string' && userText.trim()) turns.push({ role: 'user', name: nickname || '', text: userText });
+      if (typeof replyText === 'string' && replyText.trim()) turns.push({ role: 'assistant', text: replyText });
+      if (!turns.length) return null;
+      memory.appendTurns(chatKey, turns);
+      void compact(bot, chatKey).catch(() => {});
+      return null;
+    },
     /** 脚本 @chat.summary */
     chatSummary({ botId, chatKey }) {
       const bot = store.get(botId);
@@ -268,7 +286,7 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
      * 脚本运行时的 @ai：与积木「调用 AI」同一套限速/记忆/人设，但上下文由调用方给
      * （脚本运行时的会话键与触发器局部上下文）。
      */
-    async ask({ botId, chatKey, chatType, chatId, nickname, userId, prompt, remember, timeout = 90_000 }) {
+    async ask({ botId, chatKey, chatType, chatId, nickname, userId, prompt, remember, timeout = 120_000 }) {
       const bot = store.get(botId);
       if (!bot) throw new Error('Bot 不存在');
       if (!limiter.take('ai:' + botId, bot.limits.aiPerMinute, 60_000)) throw new Error(`调用 AI 太频繁（每分钟最多 ${bot.limits.aiPerMinute} 次），已跳过`);
@@ -286,6 +304,7 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
       } catch (error) { throw new Error(error instanceof Error ? error.message : 'AI 调用失败'); }
       if (remember && bot.memory.enabled) {
         memory.appendTurns(chatKey, [{ role: 'user', name: nickname || '', text: prompt }, { role: 'assistant', text: answer }]);
+        void compact(bot, chatKey).catch(() => {});
       }
       return answer;
     },
@@ -333,7 +352,7 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
           const idle = stats.events > 0 && pending === 0;
           if (idle) { if (!stableSince) stableSince = Date.now(); }
           else stableSince = 0;
-          if ((stableSince && Date.now() - stableSince > 2000) || Date.now() - started > 90000) {
+          if ((stableSince && Date.now() - stableSince > 2000) || Date.now() - started > 150000) {
             clearInterval(timer);
             runtime.stop();
             resolve({ matched: ['脚本试运行完成'], outputs, runs: [] });

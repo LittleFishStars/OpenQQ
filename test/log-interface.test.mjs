@@ -57,3 +57,25 @@ test('积木 services.log.write 通道', async () => {
     assert.ok(logs.some(entry => entry.level === 'warn' && entry.message === '积木日志'), JSON.stringify(logs));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('@chat.record 只写一对干净问答，agent 的临时步骤不进记忆', async () => {
+  const { dir, store, bot, engine } = setup();
+  try {
+    const chatKey = 'g:100000';
+    // 模拟 agent 循环：中间轮 @ai(prompt, false) 不写记忆
+    await engine.ask({ botId: bot.id, chatKey, chatType: 'group', chatId: 100000, nickname: '小明', prompt: '你是 QQ 群助手…协议说明…RUN:xxx', remember: false });
+    let turns = engine.memoryOf(bot.id).recent(chatKey, 50);
+    assert.equal(turns.length, 0, '中间轮不该写记忆');
+    // 结束时写一对干净的
+    engine.recordTurn({ botId: bot.id, chatKey, userText: '现在几点', replyText: '现在 12 点', nickname: '小明' });
+    turns = engine.memoryOf(bot.id).recent(chatKey, 50);
+    assert.equal(turns.length, 2);
+    assert.equal(turns[0].role, 'user');
+    assert.equal(turns[0].text, '现在几点');
+    assert.equal(turns[1].role, 'assistant');
+    assert.equal(turns[1].text, '现在 12 点');
+    // 空回复不写
+    engine.recordTurn({ botId: bot.id, chatKey, userText: '', replyText: '' });
+    assert.equal(engine.memoryOf(bot.id).recent(chatKey, 50).length, 2);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

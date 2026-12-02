@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createSigilRuntime } from '../src/bot/sigil.mjs';
+import { createBotStore } from '../src/bot/store.mjs';
+import { createBotEngine } from '../src/bot/engine.mjs';
 
 const projectDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -98,4 +102,31 @@ test('/remember 把消息写入记忆', { skip: !interpreter }, async () => {
 	runtime.stop();
 	assert.equal(engine.turns.length, 1);
 	assert.equal(engine.turns[0].id, 'm-77');
+});
+
+test('@ai 第二个参数为 false 时不写记忆', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sigil-remember-'));
+  const store = createBotStore({ dir });
+  const bot = store.create({ name: '记忆开关' });
+  const engine = createBotEngine({ store, dispatch: async () => ({ status: 'ok' }), ai: { chat: async () => 'DONE:好的' } });
+  const script = join(dir, 'no-memory.sig');
+  writeFileSync(script, [
+    'when @get_message(text) {',
+    '    let a = @ai("临时上下文", false);',
+    '    @chat.record(text, a);',
+    '};',
+    '',
+  ].join('\n'));
+  const runtime = createSigilRuntime({ dispatch: async () => ({ status: 'ok' }), scriptPath: script, interpreter, engine, botId: bot.id, log: () => {} });
+  runtime.start();
+  runtime.deliver(groupEvent('你好', 10001, '小明', false, 'm-1'));
+  await wait(2000);
+  runtime.stop();
+  const turns = engine.memoryOf(bot.id).recent('g:12345', 20);  // groupEvent 的 group_id
+  assert.equal(turns.length, 2, '只该有一对问答');
+  assert.equal(turns[0].text, '你好');
+  assert.equal(turns[1].text, 'DONE:好的');
+  assert.ok(!turns.some(turn => turn.text.includes('临时上下文')), '中间轮不该进记忆');
+  engine.close();
+  rmSync(dir, { recursive: true, force: true });
 });

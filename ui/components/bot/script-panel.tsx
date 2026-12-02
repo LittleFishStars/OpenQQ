@@ -36,6 +36,8 @@ const HOST_EXPORTS = `// ${'{name}'} 的外部接口声明
 @memory.forget(key: str) -> null;
 @memory.clear() -> null;
 @chat.save(messageId: str) -> null;
+/// 把一轮干净的问答写进会话记忆（agent 循环结束时用它）
+@chat.record(userText: str, replyText: str) -> null;
 @chat.remove(messageId: str) -> bool;
 @chat.summary() -> str;
 /// 在沙盒里执行一条命令（需在设置页开启沙盒），返回 stdout

@@ -64,9 +64,12 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 				if (!engine || !botId) throw new Error('脚本没有绑定 Bot，无法调用 AI');
 				stats.ai++;
 				const prompt = String(args[0] ?? '');
+				// 第二个参数控制是否写入记忆：默认 true；agent 循环的中间轮传 false
+				// （协议提示和工具往返属于临时上下文，不该进历史）
+				const remember = args[1] === undefined ? true : !(args[1] === false || args[1] === 'false' || args[1] === 0 || args[1] === '0');
 				const value = await engine.ask({
 					botId, chatKey, chatType: ctx?.chatType ?? 'private', chatId: ctx?.chatId ?? 0,
-					nickname: ctx?.nickname ?? '', userId: ctx?.userId ?? 0, prompt, remember: true,
+					nickname: ctx?.nickname ?? '', userId: ctx?.userId ?? 0, prompt, remember,
 				});
 				return reply(message.id, value);
 			}
@@ -126,6 +129,11 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 				if (result.timedOut) throw new Error('沙盒命令超时');
 				if (result.code !== 0) throw new Error(`命令退出码 ${result.code}${result.stderr ? '：' + result.stderr.slice(0, 500) : ''}`);
 				return reply(message.id, result.stdout);
+			}
+			if (name === 'chat.record') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				engine.recordTurn({ botId, chatKey, userText: String(args[0] ?? ''), replyText: String(args[1] ?? ''), nickname: ctx?.nickname ?? '' });
+				return reply(message.id, null);
 			}
 			if (name === 'chat.summary') {
 				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
