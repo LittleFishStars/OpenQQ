@@ -15,7 +15,7 @@ when @get_message(text, nick, qq, msgId, isGroup, groupId, atSelf) {
     @log('info', f'{nick}({qq}) 消息进入 agent（{where}）："{text}"');
 
     for let round = 0; round < 8; round++ {
-        let prompt = f'你是 QQ 群助手「小鱼」。根据下面的记录决定下一步，严格输出一行指令（三选一，不要输出任何其他内容，命令与消息里不要有换行）：\nSAY:要立即发送给用户的消息文本\nRUN:要执行的命令（sh 语法，输出会返回给你）\nDONE:不再需要工具时，写给用户的最终回复\n\n过程记录：\n{history}';
+        let prompt = f'你是 QQ 群助手「小鱼」。根据下面的记录决定下一步，严格输出一行指令（三选一，不要输出任何其他内容，命令与消息里不要有换行）：\nSAY:要立即发送给用户的消息文本\nRUN:要执行的命令（sh 语法；若要用 MCP 工具则直接写工具名，输出会返回给你）\nDONE:不再需要工具时，写给用户的最终回复\n\n过程记录：\n{history}';
         # 最后一轮强制写记忆 中间轮 remember=false
         let answer = @ai(prompt, round == 7);
         @log('info', f'第 {round + 1} 轮 AI 指令：{answer}');
@@ -40,13 +40,20 @@ when @get_message(text, nick, qq, msgId, isGroup, groupId, atSelf) {
             @log('info', f'第 {round + 1} 轮发送消息：{payload}');
             history = history + f'\n[你已发送]{payload}';
         } else if head == "RUN:" {
-            @log('info', f'第 {round + 1} 轮执行命令：{payload}');
             let out = "";
             try {
-                out = @exec(payload, 30);
-                @log('info', f'命令输出（前 300 字）：{out}');
+                # MCP 工具（AI 被告知工具名以 mcp_ 开头）走 MCP 调用，其余走沙盒命令
+                if payload.len > 4 { };
+                if payload[0:4] == "mcp_" {
+                    @log('info', f'第 {round + 1} 轮调用 MCP 工具：{payload}');
+                    out = @mcp(payload, '{}');
+                } else {
+                    @log('info', f'第 {round + 1} 轮执行命令：{payload}');
+                    out = @exec(payload, 30);
+                    @log('info', f'命令输出（前 300 字）：{out}');
+                };
             } catch (e) {
-                @log('error', f'命令执行失败：{payload} → {e}');
+                @log('error', f'执行失败：{payload} → {e}');
                 out = f'命令失败：{e}';
             };
             history = history + f'\n[你执行了命令]{payload}\n[命令输出]{out}';

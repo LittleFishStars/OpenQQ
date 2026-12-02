@@ -107,18 +107,45 @@ export function createAIClient({ settings, fetchImpl = fetch } = {}) {
     return json;
   }
 
-  async function chat({ messages, model, temperature, maxTokens, timeout, config = settings() }) {
+  /**
+   * 聊天补全。带 tools 时走 OpenAI function calling：
+   *   tools: [{ type:'function', function:{ name, description, parameters } }]
+   *   onToolCall: async ({ name, arguments }) => string —— 代 AI 执行并回喂，最多 toolRounds 轮
+   * 返回最终文字回复（推理模型的 <think> 段会被剥掉）。
+   */
+  async function chat({ messages, model, temperature, maxTokens, timeout, config = settings(), tools = null, onToolCall = null, toolRounds = 4 }) {
     const chosen = model || config.model;
     if (!chosen) throw new AIError('请先选择模型');
-    const json = await call(config, '/chat/completions', { method: 'POST', timeout, body: {
-      model: chosen, messages, stream: false,
-      temperature: temperature ?? config.temperature, max_tokens: maxTokens ?? config.maxTokens,
-    } });
-    const raw = contentText(json?.choices?.[0]?.message?.content);
-    // 推理模型有时把思考过程放在 <think> 里，不应该发给用户。
-    const answer = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-    if (!answer) throw new AIError('AI 没有返回文字内容');
-    return answer;
+    const chatMessages = [...messages];
+    for (let round = 0; ; round++) {
+      const body = {
+        model: chosen, messages: chatMessages, stream: false,
+        temperature: temperature ?? config.temperature, max_tokens: maxTokens ?? config.maxTokens,
+      };
+      if (tools?.length && onToolCall && round < toolRounds) body.tools = tools;
+      const json = await call(config, '/chat/completions', { method: 'POST', timeout, body });
+      const message = json?.choices?.[0]?.message ?? {};
+      const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+      // 有工具调用且还没到轮次上限：执行并把结果回喂，让 AI 继续
+      if (toolCalls.length && onToolCall && round < toolRounds) {
+        chatMessages.push(message);
+        for (const call_ of toolCalls) {
+          let resultText;
+          try {
+            let args = {};
+            try { args = JSON.parse(call_?.function?.arguments ?? '{}'); } catch { args = {}; }
+            resultText = await onToolCall({ name: call_?.function?.name ?? '', arguments: args });
+          } catch (error) { resultText = `工具执行失败：${error?.message ?? error}`; }
+          chatMessages.push({ role: 'tool', tool_call_id: call_.id, content: String(resultText).slice(0, 8000) });
+        }
+        continue;
+      }
+      const raw = contentText(message.content);
+      // 推理模型有时把思考过程放在 <think> 里，不应该发给用户。
+      const answer = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      if (!answer) throw new AIError('AI 没有返回文字内容');
+      return answer;
+    }
   }
 
   async function listModels(config = settings()) {

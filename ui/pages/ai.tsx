@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, CircleCheck, KeyRound, List, Plug, ShieldCheck, Trash2 } from 'lucide-react';
+import { CircleAlert, CircleCheck, KeyRound, List, Plug, Plus, RefreshCw, Server, ShieldCheck, Trash2, Wrench } from 'lucide-react';
 import { request } from '../lib/api';
-import { useAiSettings, type AiSettings, type AiTestResult } from '../lib/bot';
+import { useAiSettings, type AiSettings, type AiTestResult, type McpServerConfig, type McpServerStatus } from '../lib/bot';
 import { AdSettingsCard, AdSlot } from '../components/bot/ad';
 import { ErrorState, Page, PageHeader } from '../components/page';
 import { Badge } from '../components/ui/badge';
@@ -30,11 +30,15 @@ export default function AiPage() {
   const [busy, setBusy] = useState<'save' | 'test' | 'models' | null>(null);
   const [result, setResult] = useState<AiTestResult | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [mcpDraft, setMcpDraft] = useState<McpServerConfig[] | null>(null);
+  const [mcpBusy, setMcpBusy] = useState<string | null>(null);
   useEffect(() => { if (query.data && !draft) setDraft(toDraft(query.data)); }, [query.data, draft]);
 
   if (query.isError) return <Page><PageHeader title="AI 接入" /><Card><ErrorState description={(query.error as Error).message} onRetry={() => query.refetch()} /></Card></Page>;
   if (!query.data || !draft) return <Page><PageHeader title="AI 接入" /><Skeleton className="h-96 rounded-xl" /></Page>;
   const saved = query.data;
+  const mcpStatus: McpServerStatus[] = saved.mcpStatus ?? [];
+  const mcpServers: McpServerConfig[] = mcpDraft ?? saved.mcpServers ?? [];
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const issues = {
     temperature: numberIssue(draft.temperature, 0, 2), maxTokens: numberIssue(draft.maxTokens, 16, 8192, true), timeoutSec: numberIssue(draft.timeoutSec, 5, 120, true),
@@ -48,10 +52,11 @@ export default function AiPage() {
     if (!draft) return;
     setBusy('save');
     try {
-      const next = await request<AiSettings>('/api/bot/ai', { ...form(), temperature: Number(draft.temperature), maxTokens: Number(draft.maxTokens), timeoutSec: Number(draft.timeoutSec), ...extra });
+      const next = await request<AiSettings>('/api/bot/ai', { ...form(), temperature: Number(draft.temperature), maxTokens: Number(draft.maxTokens), timeoutSec: Number(draft.timeoutSec), mcpServers, ...extra });
       client.setQueryData(['bot-ai'], next);
       setDraft(toDraft(next));
-      toast.success('AI 设置已保存');
+      setMcpDraft(null);
+      toast.success('AI 设置已保存', (next.mcpStatus ?? []).some(s => s.connected) ? 'MCP 服务器已重连' : undefined);
     } catch (error) { toast.error('保存失败', (error as Error).message); }
     finally { setBusy(null); }
   }
@@ -69,6 +74,20 @@ export default function AiPage() {
       toast.success(`获取到 ${list.length} 个模型`, list.length ? '在「模型」栏的下拉里选择。' : undefined);
     } catch (error) { toast.error('获取模型列表失败', (error as Error).message); }
     finally { setBusy(null); }
+  }
+
+  function updateMcp(index: number, patch: Partial<McpServerConfig>) {
+    setMcpDraft(mcpServers.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  }
+  async function testMcp(index: number) {
+    const server = mcpServers[index];
+    setMcpBusy(`test-${index}`);
+    try {
+      const result = await request<{ ok: boolean; message: string; tools: string[] }>('/api/bot/ai/mcp/test', { server });
+      if (result.ok) toast.success(`${server.name} 已连接`, `${result.tools.length} 个工具：${result.tools.join(', ') || '（无）'}`);
+      else toast.error(`${server.name} 连接失败`, result.message);
+    } catch (error) { toast.error(`${server.name} 连接失败`, (error as Error).message); }
+    finally { setMcpBusy(null); }
   }
 
   return <Page>
@@ -114,6 +133,50 @@ export default function AiPage() {
             <span className="break-words text-caption text-muted-foreground">{result.ok ? `模型 ${result.model} 回复：${result.reply}` : result.message}</span>
           </div>
         </div>}
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader>
+        <div className="grid gap-0.5"><CardTitle><Server className="size-4 text-muted-foreground" aria-hidden />MCP 服务器</CardTitle>
+        <CardDescription>把 MCP 服务器的工具交给 AI（function calling）：脚本 @ai 与积木「调用 AI」都会自动带上。最多 8 台；保存后自动连接。</CardDescription></div>
+        <Button variant="outline" size="sm" onClick={() => setMcpDraft([...mcpServers, { name: '', transport: 'stdio', enabled: true, command: '', args: [] }])}><Plus />添加服务器</Button>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        {!mcpServers.length && <p className="rounded-lg border border-dashed p-4 text-center text-caption text-muted-foreground">还没有配置 MCP 服务器。添加后 AI 可以调用它们提供的工具（文件系统、网页抓取、数据库等）。</p>}
+        {mcpServers.map((server, index) => {
+          const status = mcpStatus.find(item => item.name === server.name);
+          return <div key={index} className="grid gap-3 rounded-lg border p-3.5" data-mcp-server={index}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input className="w-44" value={server.name} placeholder="名称（如 filesystem）" aria-label="MCP 服务器名称" onChange={event => updateMcp(index, { name: event.target.value })} />
+              <label className="flex items-center gap-1.5 text-caption"><input type="radio" checked={server.transport === 'stdio'} onChange={() => updateMcp(index, { transport: 'stdio' })} name={`mcp-t-${index}`} />stdio（本地命令）</label>
+              <label className="flex items-center gap-1.5 text-caption"><input type="radio" checked={server.transport === 'http'} onChange={() => updateMcp(index, { transport: 'http' })} name={`mcp-t-${index}`} />HTTP（远程）</label>
+              <label className="ml-auto flex h-8 items-center gap-2 text-caption"><input type="checkbox" checked={server.enabled} onChange={event => updateMcp(index, { enabled: event.target.checked })} />启用</label>
+              <Button variant="outline" size="xs" onClick={() => testMcp(index)} loading={mcpBusy === `test-${index}`}><Wrench />测试</Button>
+              <Button variant="destructive-ghost" size="xs" onClick={() => setMcpDraft(mcpServers.filter((_, i) => i !== index))}><Trash2 />删除</Button>
+            </div>
+            {server.transport === 'stdio' ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="命令" htmlFor={`mcp-c-${index}`} description="例如 npx、node、python。">
+                  <Input id={`mcp-c-${index}`} className="font-mono text-caption" value={server.command ?? ''} placeholder="npx" spellCheck={false} onChange={event => updateMcp(index, { command: event.target.value })} />
+                </Field>
+                <Field label="参数（空格分隔）" htmlFor={`mcp-a-${index}`} description="例如 -y @modelcontextprotocol/server-filesystem /tmp">
+                  <Input id={`mcp-a-${index}`} className="font-mono text-caption" value={(server.args ?? []).join(' ')} placeholder="-y @modelcontextprotocol/server-filesystem …" spellCheck={false} onChange={event => updateMcp(index, { args: event.target.value.split(' ').filter(Boolean) })} />
+                </Field>
+              </div>
+            ) : (
+              <Field label="URL" htmlFor={`mcp-u-${index}`} description="Streamable HTTP 端点（https://…/mcp）。">
+                <Input id={`mcp-u-${index}`} className="font-mono text-caption" value={server.url ?? ''} placeholder="https://mcp.example.com/mcp" spellCheck={false} onChange={event => updateMcp(index, { url: event.target.value })} />
+              </Field>
+            )}
+            {status && <div className="flex flex-wrap items-center gap-2 text-caption">
+              <Badge tone={status.connected ? 'success' : 'destructive'}>{status.connected ? '已连接' : '未连接'}</Badge>
+              {status.connected && <span className="text-muted-foreground">{status.tools.length} 个工具：{status.tools.map(t => t.name).join(', ') || '（无）'}</span>}
+              {status.error && <span className="text-destructive-text">{status.error}</span>}
+            </div>}
+          </div>;
+        })}
+        {Boolean(mcpDraft) && <div className="flex items-center gap-2 border-t pt-4 text-caption text-muted-foreground"><RefreshCw className="size-3.5" />MCP 配置有改动，点上方「保存」生效（保存后自动重连）。</div>}
       </CardContent>
     </Card>
 

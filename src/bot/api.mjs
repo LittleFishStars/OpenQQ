@@ -2,7 +2,8 @@
 // 约定：任何响应都不含 API Key（见 publicAiSettings）；AI 设置的修改、测试都走这里。
 import { createAIClient, normalizeBaseUrl, originOf } from './ai.mjs';
 import { createImageClient } from './image.mjs';
-import { mergeAiSettings, mergeImageSettings, publicAiSettings, publicImageSettings, imageLimits, MAX_BOTS } from './store.mjs';
+import { mergeAiSettings, mergeImageSettings, publicAiSettings, publicImageSettings, imageLimits, MAX_BOTS, normalizeMcpServers } from './store.mjs';
+import { createMcpManager } from './mcp.mjs';
 import { compileProgram } from './compile.mjs';
 import { templates } from './templates.mjs';
 import { personalityPresets, replyStyles } from './persona.mjs';
@@ -72,8 +73,29 @@ export function createBotApi({ store, engine, ai, image = createImageClient({ se
     },
     'GET /api/bot/ai': () => publicAiSettings(store.readAi()),
     'POST /api/bot/ai': ({ body }) => {
-      store.writeAi(mergeAiSettings(store.readAi(), body));
-      return publicAiSettings(store.readAi());
+      const saved = mergeAiSettings(store.readAi(), body);
+      store.writeAi(saved);
+      // MCP 服务器配置可能变了：异步重连，不阻塞保存响应
+      if (saved.mcpServers !== undefined) engine.mcpReload(saved.mcpServers).catch(() => {});
+      return { ...publicAiSettings(store.readAi()), mcpStatus: engine.mcpStatus() };
+    },
+    'POST /api/bot/ai/mcp/reload': async () => {
+      const config = store.readAi().mcpServers ?? [];
+      const results = await engine.mcpReload(config);
+      return { mcpStatus: engine.mcpStatus(), results };
+    },
+    'POST /api/bot/ai/mcp/test': async ({ body }) => {
+      const config = mergeAiSettings(store.readAi(), { mcpServers: body?.server ? [body.server] : [] });
+      const [server] = normalizeMcpServers(config.mcpServers);
+      if (!server) return { ok: false, message: 'MCP 服务器配置无效' };
+      // 用独立管理器临时连接测试，不影响常驻连接
+      const manager = createMcpManager({ log: () => {} });
+      try {
+        const result = await manager.reload([server]);
+        const status = manager.status()[0];
+        const ok = Boolean(result[0]?.ok);
+        return { ok, message: ok ? `已连接，${status.tools.length} 个工具` : result[0]?.error ?? '连接失败', tools: status.tools.map(t => t.name) };
+      } finally { manager.close(); }
     },
     'POST /api/bot/ai/test': async ({ body }) => {
       let draft;

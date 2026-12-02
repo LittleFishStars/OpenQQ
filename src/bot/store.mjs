@@ -34,13 +34,73 @@ function integer(value, min, max, label) {
 }
 
 // ---- AI 设置 ---------------------------------------------------------------------------------------------------
-export const defaultAiSettings = () => ({ baseUrl: '', apiKey: '', model: '', temperature: 0.7, maxTokens: 512, timeoutSec: 30 });
+export const defaultAiSettings = () => ({ baseUrl: '', apiKey: '', model: '', temperature: 0.7, maxTokens: 512, timeoutSec: 30, mcpServers: [] });
+
+/**
+ * 校验并规范化一个 MCP 服务器配置。
+ * transport: stdio（本地子进程：command+args+env）或 http（远程：url+headers）。
+ */
+export function normalizeMcpServer(value, index) {
+  const where = `mcpServers[${index}]`;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${where} 必须是对象`);
+  const name = typeof value.name === 'string' ? value.name.trim() : '';
+  if (!name || name.length > 60) fail(`${where}.name 必须是 1–60 字符`);
+  const transport = value.transport === 'http' ? 'http' : 'stdio';
+  const out = { name, transport, enabled: value.enabled !== false };
+  if (transport === 'stdio') {
+    const command = typeof value.command === 'string' ? value.command.trim() : '';
+    if (!command || command.length > 2048) fail(`${where}.command 必须是 1–2048 字符`);
+    out.command = command;
+    if (value.args !== undefined) {
+      if (!Array.isArray(value.args) || value.args.some(a => typeof a !== 'string')) fail(`${where}.args 必须是字符串数组`);
+      out.args = value.args.slice(0, 32);
+    } else out.args = [];
+    if (value.env !== undefined) {
+      if (!value.env || typeof value.env !== 'object' || Array.isArray(value.env)) fail(`${where}.env 必须是对象`);
+      const env = {};
+      for (const [k, v] of Object.entries(value.env).slice(0, 32)) {
+        if (typeof k !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) fail(`${where}.env 的键不是合法变量名：${k}`);
+        env[k] = String(v);
+      }
+      out.env = env;
+    } else out.env = {};
+  } else {
+    const url = typeof value.url === 'string' ? value.url.trim() : '';
+    if (!/^https?:\/\//.test(url) || url.length > 2048) fail(`${where}.url 必须是 http(s):// 地址`);
+    out.url = url;
+    if (value.headers !== undefined) {
+      if (!value.headers || typeof value.headers !== 'object' || Array.isArray(value.headers)) fail(`${where}.headers 必须是对象`);
+      const headers = {};
+      for (const [k, v] of Object.entries(value.headers).slice(0, 32)) {
+        if (typeof k !== 'string' || !k.trim() || k.length > 200) fail(`${where}.headers 的键无效`);
+        headers[k.trim()] = String(v);
+      }
+      out.headers = headers;
+    } else out.headers = {};
+  }
+  return out;
+}
+
+/** mcpServers 列表校验：去重（按 name）、上限 8 个 */
+export function normalizeMcpServers(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) fail('mcpServers 必须是数组');
+  if (value.length > 8) fail('mcpServers 最多 8 个服务器');
+  const seen = new Set();
+  return value.map((item, i) => {
+    const server = normalizeMcpServer(item, i);
+    if (seen.has(server.name)) fail(`mcpServers 名称重复：${server.name}`);
+    seen.add(server.name);
+    return server;
+  });
+}
 
 /** 返回给 WebUI 的版本：永远不含 Key，只告诉前端「有没有填」和末 4 位。 */
 export function publicAiSettings(settings) {
   const key = settings.apiKey;
   return {
     baseUrl: settings.baseUrl, model: settings.model, temperature: settings.temperature, maxTokens: settings.maxTokens, timeoutSec: settings.timeoutSec,
+    mcpServers: Array.isArray(settings.mcpServers) ? settings.mcpServers : [],
     apiKeySet: Boolean(key), apiKeyHint: key ? (key.length >= 12 ? '••••' + key.slice(-4) : '••••') : '',
   };
 }
@@ -65,6 +125,7 @@ export function mergeAiSettings(current, patch) {
   }
   if (patch.maxTokens !== undefined) next.maxTokens = integer(patch.maxTokens, 16, 8192, '最大回复长度（tokens）');
   if (patch.timeoutSec !== undefined) next.timeoutSec = integer(patch.timeoutSec, 5, 120, '超时秒数');
+  if (patch.mcpServers !== undefined) next.mcpServers = normalizeMcpServers(patch.mcpServers);
   const typed = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : '';
   if (typed) {
     if (!/^[\x21-\x7e]{1,512}$/.test(typed)) fail('API Key 只能包含不含空格的可见 ASCII 字符（最多 512 位）');

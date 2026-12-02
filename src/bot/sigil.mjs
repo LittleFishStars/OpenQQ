@@ -111,6 +111,14 @@ export function createSigilRuntime({ dispatch, log = () => {}, scriptPath, inter
 				engine.pushLog(botId, level, text);
 				return reply(message.id, null);
 			}
+			if (name === 'mcp') {
+				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
+				const tool = String(args[0] ?? '');
+				let callArgs = {};
+				try { callArgs = JSON.parse(String(args[1] ?? '{}')); } catch { callArgs = {}; }
+				const result = await engine.mcpCall(tool, callArgs);
+				return reply(message.id, result);
+			}
 			if (name === 'exec') {
 				if (!engine || !botId) throw new Error('脚本没有绑定 Bot');
 				const command = String(args[0] ?? '');

@@ -59,7 +59,7 @@ test('the API key is saved but never returned by any endpoint or leaked through 
   });
   const saved = await call('POST', '/api/bot/ai', { baseUrl: ai.origin, apiKey: SECRET, model: 'gpt-x', temperature: 0.5 });
   assert.equal(saved.status, 200);
-  assert.deepEqual(saved.json, { baseUrl: ai.baseUrl, model: 'gpt-x', temperature: 0.5, maxTokens: 512, timeoutSec: 30, apiKeySet: true, apiKeyHint: '••••6789' });
+  assert.deepEqual(saved.json, { baseUrl: ai.baseUrl, model: 'gpt-x', temperature: 0.5, maxTokens: 512, timeoutSec: 30, mcpServers: [], mcpStatus: [], apiKeySet: true, apiKeyHint: '••••6789' });
   const created = (await call('POST', '/api/bot/bots', { name: 'Key 测试', template: 'ai-mention' })).json.bot;
   await call('POST', `/api/bot/bots/${created.id}`, { enabled: true });
   const responses = [

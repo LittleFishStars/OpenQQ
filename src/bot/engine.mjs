@@ -8,6 +8,7 @@ import { createMemory } from './memory.mjs';
 import { buildMessages } from './persona.mjs';
 import { createSigilRuntime } from './sigil.mjs';
 import { runInSandbox } from './sandbox.mjs';
+import { createMcpManager } from './mcp.mjs';
 
 const RUN_HISTORY = 50;
 const LOG_HISTORY = 200; // 每个 Bot 的脚本/积木日志环形缓冲上限
@@ -23,6 +24,9 @@ const summaryPrompt = [
 export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () => new Date(), random = Math.random, concurrency = 8, budget, memoryOptions = {}, maxEventAge = 120 } = {}) {
   const sigilHooks = { scriptFor: null }; // main 接线：scriptFor(botId) → { path, dir, interpreter }
   const sandboxHooks = { dirFor: null, settings: () => ({ enabled: false, timeoutSec: 20, maxOutputBytes: 65536 }) }; // main 接线
+  const mcpManager = createMcpManager({ log: entry => pushLogAll(entry) });
+  /** 全 Bot 广播一条引擎级日志（MCP 连接状态用） */
+  function pushLogAll(entry) { for (const id of store.live().map(bot => bot.id)) pushLog(id, entry.level === 'warn' ? 'warn' : 'info', entry.message); }
   const memories = new Map();
   const programs = new Map();
   const runs = new Map();
@@ -209,6 +213,12 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
     setSigilHooks(hooks) { if (hooks?.scriptFor) sigilHooks.scriptFor = hooks.scriptFor; },
     /** main 接线：沙盒目录定位与全局配置 */
     setSandboxHooks(hooks) { if (hooks?.dirFor) sandboxHooks.dirFor = hooks.dirFor; if (hooks?.settings) sandboxHooks.settings = hooks.settings; },
+    /** 按最新 AI 配置（重）连 MCP 服务器；返回连接结果 */
+    async mcpReload(config) { return mcpManager.reload(config); },
+    /** MCP 服务器当前状态（连接/工具清单） */
+    mcpStatus() { return mcpManager.status(); },
+    /** 脚本 @mcp：代 AI/脚本执行一个 MCP 工具（全名 mcp_<server>_<tool>） */
+    async mcpCall(fullName, args) { return mcpManager.callTool(fullName, args); },
     /**
      * 沙盒执行命令：脚本 @exec 与积木共用。
      * 未启用/未接线时抛错；命令在 Bot 专属沙盒目录降权执行，返回 { stdout, stderr, code, timedOut, truncated }。
@@ -265,9 +275,15 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
       const memory = memoryOf(botId);
       const chat = { type: chatType === 'group' ? 'group' : 'private', id: chatId };
       const messages = buildMessages({ persona: bot.persona, memorySettings: bot.memory, memory, chatKey, chat, sender: nickname || '', prompt, now: now() });
+      const tools = mcpManager.toolSchemas().map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } }));
       let answer;
-      try { answer = (await ai.chat({ messages, temperature: bot.persona.temperature ?? undefined, timeout, maxTokens: 4096 })).slice(0, 4000); }
-      catch (error) { throw new Error(error instanceof Error ? error.message : 'AI 调用失败'); }
+      try {
+        answer = (await ai.chat({
+          messages, temperature: bot.persona.temperature ?? undefined, timeout, maxTokens: 4096,
+          tools: tools.length ? tools : null,
+          onToolCall: tools.length ? ({ name, arguments: args }) => mcpManager.callTool(name, args) : null,
+        })).slice(0, 4000);
+      } catch (error) { throw new Error(error instanceof Error ? error.message : 'AI 调用失败'); }
       if (remember && bot.memory.enabled) {
         memory.appendTurns(chatKey, [{ role: 'user', name: nickname || '', text: prompt }, { role: 'assistant', text: answer }]);
       }
@@ -334,7 +350,7 @@ export function createBotEngine({ store, dispatch, ai, log = () => {}, now = () 
     /** 删除 Bot 后释放它的内存状态（文件由 store.remove 删除）。 */
     forget(id) { memories.get(id)?.close(); memories.delete(id); programs.delete(id); runs.delete(id); logs.delete(id); limiter.reset(`send:${id}`); limiter.reset(`ai:${id}`); },
     status: () => ({ active, ...stats }),
-    close() { closed = true; for (const memory of memories.values()) memory.close(); },
+    close() { closed = true; mcpManager.close(); for (const memory of memories.values()) memory.close(); },
   };
   return engineApi;
 }
