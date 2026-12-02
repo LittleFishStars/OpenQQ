@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from './api';
 import type { Segment } from './types';
 
-export interface McpServerConfig { name: string; transport: 'stdio' | 'http'; enabled: boolean; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }
+export interface McpServerConfig { name: string; transport: 'stdio' | 'http'; enabled: boolean; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; apiKey?: string; apiKeySet?: boolean; apiKeyHint?: string }
 export interface McpToolSchema { name: string; description: string }
 export interface McpServerStatus { name: string; transport: string; enabled: boolean; connected: boolean; tools: McpToolSchema[]; error: string | null }
 export interface AiSettings { baseUrl: string; model: string; temperature: number; maxTokens: number; timeoutSec: number; apiKeySet: boolean; apiKeyHint: string; mcpServers: McpServerConfig[]; mcpStatus?: McpServerStatus[] }

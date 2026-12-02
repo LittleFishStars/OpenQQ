@@ -68,6 +68,11 @@ export function normalizeMcpServer(value, index) {
     const url = typeof value.url === 'string' ? value.url.trim() : '';
     if (!/^https?:\/\//.test(url) || url.length > 2048) fail(`${where}.url 必须是 http(s):// 地址`);
     out.url = url;
+    // 网关密钥（Authorization: Bearer <key>）；用户自定义 headers 里仍可带任意额外头
+    if (value.apiKey !== undefined) {
+      if (typeof value.apiKey !== 'string' || value.apiKey.length > 2048) fail(`${where}.apiKey 必须是 ≤2048 字符的字符串`);
+      out.apiKey = value.apiKey;
+    } else out.apiKey = '';
     if (value.headers !== undefined) {
       if (!value.headers || typeof value.headers !== 'object' || Array.isArray(value.headers)) fail(`${where}.headers 必须是对象`);
       const headers = {};
@@ -100,7 +105,13 @@ export function publicAiSettings(settings) {
   const key = settings.apiKey;
   return {
     baseUrl: settings.baseUrl, model: settings.model, temperature: settings.temperature, maxTokens: settings.maxTokens, timeoutSec: settings.timeoutSec,
-    mcpServers: Array.isArray(settings.mcpServers) ? settings.mcpServers : [],
+    mcpServers: Array.isArray(settings.mcpServers)
+      ? settings.mcpServers.map(server => {
+          if (server.transport !== 'http' || !server.apiKey) return server;
+          const hint = server.apiKey.length >= 12 ? '••••' + server.apiKey.slice(-4) : '••••';
+          return { ...server, apiKeySet: true, apiKeyHint: hint, apiKey: undefined };
+        })
+      : [],
     apiKeySet: Boolean(key), apiKeyHint: key ? (key.length >= 12 ? '••••' + key.slice(-4) : '••••') : '',
   };
 }
@@ -125,7 +136,21 @@ export function mergeAiSettings(current, patch) {
   }
   if (patch.maxTokens !== undefined) next.maxTokens = integer(patch.maxTokens, 16, 8192, '最大回复长度（tokens）');
   if (patch.timeoutSec !== undefined) next.timeoutSec = integer(patch.timeoutSec, 5, 120, '超时秒数');
-  if (patch.mcpServers !== undefined) next.mcpServers = normalizeMcpServers(patch.mcpServers);
+  if (patch.mcpServers !== undefined) {
+    // apiKey 合并规则：undefined = 保留已保存；空串 = 清除；非空 = 覆盖
+    const merged = patch.mcpServers.map(patchServer => {
+      // 按名称匹配已保存的服务器（patch 列表可以只提交部分服务器，顺序无关）
+      const savedServer = Array.isArray(current.mcpServers) ? current.mcpServers.find(item => item.name === patchServer.name) : null;
+      const draft = { ...patchServer };
+      if (draft.apiKey === undefined) {
+        if (savedServer?.apiKey) draft.apiKey = savedServer.apiKey;
+        else draft.apiKey = '';
+      }
+      if (draft.apiKey === undefined) delete draft.apiKey;
+      return draft;
+    });
+    next.mcpServers = normalizeMcpServers(merged);
+  }
   const typed = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : '';
   if (typed) {
     if (!/^[\x21-\x7e]{1,512}$/.test(typed)) fail('API Key 只能包含不含空格的可见 ASCII 字符（最多 512 位）');

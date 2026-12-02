@@ -41,22 +41,35 @@ when @get_message(text, nick, qq, msgId, isGroup, groupId, atSelf) {
             history = history + f'\n[你已发送]{payload}';
         } else if head == "RUN:" {
             let out = "";
+            # 去掉 AI 常带的前导空格（RUN: mcp_xxx 这种写法）
+            let cmd = payload;
+            if payload[0:1] == " " { cmd = payload[1:]; };
             try {
-                # MCP 工具（AI 被告知工具名以 mcp_ 开头）走 MCP 调用，其余走沙盒命令
-                if payload.len > 4 { };
-                if payload[0:4] == "mcp_" {
-                    @log('info', f'第 {round + 1} 轮调用 MCP 工具：{payload}');
-                    out = @mcp(payload, '{}');
+                if cmd[0:4] == "mcp_" {
+                    # MCP 工具：首个空格之后是 JSON 参数（缺省 {}）
+                    let tool = cmd;
+                    let argJson = "{}";
+                    try {
+                        for let i = 0; i < 300; i++ {
+                            if cmd[i] == " " {
+                                tool = cmd[0:i];
+                                argJson = cmd[i + 1:];
+                                break;
+                            };
+                        };
+                    } catch (e2) { argJson = argJson; };  # 没有空格 = 无参数
+                    @log('info', f'第 {round + 1} 轮调用 MCP 工具：{tool} {argJson}');
+                    out = @mcp(tool, argJson);
                 } else {
-                    @log('info', f'第 {round + 1} 轮执行命令：{payload}');
-                    out = @exec(payload, 30);
+                    @log('info', f'第 {round + 1} 轮执行命令：{cmd}');
+                    out = @exec(cmd, 30);
                     @log('info', f'命令输出（前 300 字）：{out}');
                 };
             } catch (e) {
-                @log('error', f'执行失败：{payload} → {e}');
-                out = f'命令失败：{e}';
+                @log('error', f'执行失败：{cmd} → {e}');
+                out = f'执行失败：{e}';
             };
-            history = history + f'\n[你执行了命令]{payload}\n[命令输出]{out}';
+            history = history + f'\n[你执行了]{cmd}\n[输出]{out}';
         } else {
             # 没按格式 当最终回复
             @log('warn', f'第 {round + 1} 轮 AI 输出未按协议格式，按最终回复处理');

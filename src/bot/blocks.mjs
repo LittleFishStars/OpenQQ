@@ -71,7 +71,7 @@ export const blockDefinitions = [
   stmt('oq_exec', '在沙盒执行 %1 结果存入 %2', [text('CMD'), { type: 'field_variable', name: 'VAR', variable: '输出' }], 'oq_exec', '命令以 nobody 身份在 Bot 沙盒目录运行，只能写沙盒目录；需在设置页开启'),
 
   // ---- 日志 ----
-  stmt('oq_log', '写日志 %1 级别 %2 内容 %3', [
+  stmt('oq_log', '写日志 %1 内容 %2', [
     { type: 'field_dropdown', name: 'LEVEL', options: [['信息', 'info'], ['警告', 'warn'], ['错误', 'error']] }, text('MSG'),
   ], 'oq_log', '写到 Bot 的运行日志（Bot 页「运行日志」区可见，保留最近 200 条）'),
 

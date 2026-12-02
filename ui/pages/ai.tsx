@@ -52,7 +52,7 @@ export default function AiPage() {
     if (!draft) return;
     setBusy('save');
     try {
-      const next = await request<AiSettings>('/api/bot/ai', { ...form(), temperature: Number(draft.temperature), maxTokens: Number(draft.maxTokens), timeoutSec: Number(draft.timeoutSec), mcpServers, ...extra });
+      const next = await request<AiSettings>('/api/bot/ai', { ...form(), temperature: Number(draft.temperature), maxTokens: Number(draft.maxTokens), timeoutSec: Number(draft.timeoutSec), mcpServers: mcpPayload(), ...extra });
       client.setQueryData(['bot-ai'], next);
       setDraft(toDraft(next));
       setMcpDraft(null);
@@ -79,6 +79,17 @@ export default function AiPage() {
   function updateMcp(index: number, patch: Partial<McpServerConfig>) {
     setMcpDraft(mcpServers.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   }
+  // 组装保存 payload：http 服务器的 apiKey 语义（后端 merge 规则）——
+  // undefined = 保留已保存；'' = 清除；非空 = 覆盖。已保存但用户没碰输入框的（apiKey 为 '' 且
+  // apiKeySet）转成 undefined，避免误清除。
+  const mcpPayload = (): McpServerConfig[] => mcpServers.map(server => {
+    if (server.transport === 'http' && server.apiKeySet && !server.apiKey) {
+      const { apiKey: _omit, ...rest } = server;
+      void _omit;
+      return rest;
+    }
+    return server;
+  });
   async function testMcp(index: number) {
     const server = mcpServers[index];
     setMcpBusy(`test-${index}`);
@@ -140,7 +151,7 @@ export default function AiPage() {
       <CardHeader>
         <div className="grid gap-0.5"><CardTitle><Server className="size-4 text-muted-foreground" aria-hidden />MCP 服务器</CardTitle>
         <CardDescription>把 MCP 服务器的工具交给 AI（function calling）：脚本 @ai 与积木「调用 AI」都会自动带上。最多 8 台；保存后自动连接。</CardDescription></div>
-        <Button variant="outline" size="sm" onClick={() => setMcpDraft([...mcpServers, { name: '', transport: 'stdio', enabled: true, command: '', args: [] }])}><Plus />添加服务器</Button>
+        <Button variant="outline" size="sm" onClick={() => setMcpDraft([...mcpServers, { name: '', transport: 'stdio', enabled: true, command: '', args: [] }])}  /* 初始为 stdio */><Plus />添加服务器</Button>
       </CardHeader>
       <CardContent className="grid gap-4">
         {!mcpServers.length && <p className="rounded-lg border border-dashed p-4 text-center text-caption text-muted-foreground">还没有配置 MCP 服务器。添加后 AI 可以调用它们提供的工具（文件系统、网页抓取、数据库等）。</p>}
@@ -165,9 +176,15 @@ export default function AiPage() {
                 </Field>
               </div>
             ) : (
-              <Field label="URL" htmlFor={`mcp-u-${index}`} description="Streamable HTTP 端点（https://…/mcp）。">
-                <Input id={`mcp-u-${index}`} className="font-mono text-caption" value={server.url ?? ''} placeholder="https://mcp.example.com/mcp" spellCheck={false} onChange={event => updateMcp(index, { url: event.target.value })} />
-              </Field>
+              <div className="grid gap-3">
+                <Field label="URL" htmlFor={`mcp-u-${index}`} description="Streamable HTTP 端点（https://…/mcp）。">
+                  <Input id={`mcp-u-${index}`} className="font-mono text-caption" value={server.url ?? ''} placeholder="https://mcp.example.com/mcp" spellCheck={false} onChange={event => updateMcp(index, { url: event.target.value })} />
+                </Field>
+                <Field label="网关密钥" htmlFor={`mcp-k-${index}`}
+                  description={server.apiKeySet ? `已保存（${server.apiKeyHint}）。留空表示不修改；填写新值即覆盖。请求以 Authorization: Bearer <密钥> 头发送。` : '非空时请求以 Authorization: Bearer <密钥> 头发送。'}>
+                  <SecretInput id={`mcp-k-${index}`} value={server.apiKey ?? ''} placeholder={server.apiKeySet ? '留空保持不变' : '网关密钥（可选）'} onChange={event => updateMcp(index, { apiKey: event.target.value })} />
+                </Field>
+              </div>
             )}
             {status && <div className="flex flex-wrap items-center gap-2 text-caption">
               <Badge tone={status.connected ? 'success' : 'destructive'}>{status.connected ? '已连接' : '未连接'}</Badge>

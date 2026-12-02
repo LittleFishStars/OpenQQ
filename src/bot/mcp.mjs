@@ -109,7 +109,11 @@ class HttpTransport {
   async post(payload) {
     const response = await fetch(this.url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(this.server.headers ?? {}) },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+        // 网关密钥：Authorization: Bearer <key>（用户自定义 headers 里有 Authorization 时以其为准）
+        ...(this.server.apiKey && !Object.keys(this.server.headers ?? {}).some(k => k.toLowerCase() === 'authorization')
+          ? { Authorization: `Bearer ${this.server.apiKey}` } : {}),
+        ...(this.server.headers ?? {}) },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),
     });

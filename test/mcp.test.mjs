@@ -63,3 +63,56 @@ test('管理器：连接 → 发现 → 调用 → 重连', async () => {
   await assert.rejects(() => manager.callTool('mcp_echo_nope', {}), /没有工具/);
   manager.close();
 });
+
+test('HTTP 传输注入 Bearer 网关密钥', async () => {
+  const { createServer } = await import('node:http');
+  const seen = [];
+  const http = await import('node:http');
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      seen.push({ authorization: req.headers.authorization ?? null, 'x-custom': req.headers['x-custom'] ?? null });
+      res.setHeader('Content-Type', 'application/json');
+      const msg = JSON.parse(body);
+      const result = msg.method === 'initialize' ? { protocolVersion: '2025-06-18', serverInfo: { name: 'gw' } }
+        : msg.method === 'tools/list' ? { tools: [{ name: 'ping', description: 'ping', inputSchema: { type: 'object', properties: {} } }] }
+        : { content: [{ type: 'text', text: 'pong' }] };
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  try {
+    const manager = createMcpManager({ log: () => {} });
+    const config = normalizeMcpServers([{ name: 'gw', transport: 'http', url: `http://127.0.0.1:${port}/mcp`, apiKey: 'gw_secret_token', headers: { 'X-Custom': 'yes' } }]);
+    const results = await manager.reload(config);
+    assert.equal(results[0].ok, true);
+    await manager.callTool('mcp_gw_ping', {});
+    assert.equal(seen.length >= 2, true);
+    for (const headers of seen) {
+      assert.equal(headers.authorization, 'Bearer gw_secret_token');
+      assert.equal(headers['x-custom'], 'yes');
+    }
+    manager.close();
+  } finally { server.close(); }
+});
+
+test('网关密钥：存储、脱敏与合并', async () => {
+  const { mergeAiSettings, publicAiSettings, normalizeMcpServers } = await import('../src/bot/store.mjs');
+  const servers = normalizeMcpServers([{ name: 'gw', transport: 'http', url: 'http://127.0.0.1:1/mcp', apiKey: 'gw_secret_2846' }]);
+  assert.equal(servers[0].apiKey, 'gw_secret_2846');
+  // 公开接口不返回明文，只给提示
+  const pub = publicAiSettings({ baseUrl: '', model: '', temperature: 0.7, maxTokens: 512, timeoutSec: 30, apiKey: '', mcpServers: servers });
+  assert.equal(pub.mcpServers[0].apiKey, undefined);
+  assert.equal(pub.mcpServers[0].apiKeySet, true);
+  assert.equal(pub.mcpServers[0].apiKeyHint, '••••2846');
+  // 保存时未带 apiKey（UI 回传脱敏对象）= 保留；且按名称匹配，与顺序无关
+  const current = { baseUrl: '', model: '', temperature: 0.7, maxTokens: 512, timeoutSec: 30, apiKey: '',
+    mcpServers: [...servers, ...normalizeMcpServers([{ name: 'other', transport: 'stdio', command: 'node' }])] };
+  const kept = mergeAiSettings(current, { mcpServers: [{ name: 'gw', transport: 'http', url: 'http://127.0.0.1:1/mcp', apiKeySet: true, apiKeyHint: '••••2846' }] });
+  assert.equal(kept.mcpServers[0].apiKey, 'gw_secret_2846');
+  // 空串 = 清除
+  const cleared = mergeAiSettings(current, { mcpServers: [{ name: 'gw', transport: 'http', url: 'http://127.0.0.1:1/mcp', apiKey: '' }] });
+  assert.equal(cleared.mcpServers[0].apiKey, '');
+});
